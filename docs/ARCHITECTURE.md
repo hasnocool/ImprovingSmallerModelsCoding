@@ -16,7 +16,7 @@ The model is not the authority for filesystem writes or completion. It proposes 
 
 ### TUI (ui.rs)
 
-Owns rendering, keyboard input and user approvals. The terminal event poll runs on a dedicated blocking task; drawing and state updates stay in the async application task. Model tokens, tool activity, staged changes and validation results arrive over a bounded 256-event Tokio channel. Streaming token delivery awaits channel capacity, applying backpressure instead of allowing an unbounded UI event backlog.
+Owns rendering, keyboard input and user approvals. The terminal event poll runs on a dedicated blocking task; drawing and state updates stay in the async application task. Model tokens, tool activity, staged changes and validation results arrive over a bounded 256-event Tokio channel. Streaming token delivery awaits channel capacity, applying backpressure instead of allowing an unbounded UI event backlog. The NVIDIA SSE parser also rejects any event line larger than 1 MiB.
 
 ### Application state (app.rs)
 
@@ -32,7 +32,7 @@ The base URL may be overridden with NVIDIA_BASE_URL for a compatible endpoint. A
 
 ### Agent (agent.rs)
 
-Owns a concise engineering system prompt, typed tool definitions and a maximum of six tool rounds per turn. The model can inspect files, search text and stage proposed edits. Validation is supervisor-owned and runs only after explicit user action. No arbitrary shell or validation tool is exposed to the model.
+Owns a concise engineering system prompt, typed tool definitions, a 64 KiB conversation-history budget that preserves complete user/assistant/tool exchanges, and a maximum of six tool rounds per turn. The model can inspect files, search text and stage proposed edits. Validation is supervisor-owned and runs only after explicit user action. No arbitrary shell or validation tool is exposed to the model.
 
 ### Workspace (workspace.rs)
 
