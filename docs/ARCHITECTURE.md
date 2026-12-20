@@ -36,7 +36,7 @@ Owns a concise engineering system prompt, typed tool definitions, a 64 KiB conve
 
 ### Workspace (workspace.rs)
 
-Owns bounded file enumeration, line-window UTF-8 reads (32 KiB response / 160 lines), literal search, path containment, sensitive-file exclusions, exact-text unique-anchor patch staging, whole-file fallback, stale-content detection and application rollback.
+Owns bounded file enumeration, line-window UTF-8 reads (32 KiB response / 160 lines), literal search with clipped lines and a 24 KiB response budget, path containment, sensitive-file exclusions, exact-text unique-anchor patch staging, whole-file fallback, stale-content detection and application rollback.
 
 A proposal captures the original file contents. Before application the supervisor compares the current file to the captured original; if it changed, application is refused rather than overwriting newer work.
 
