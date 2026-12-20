@@ -4,7 +4,7 @@ use anyhow::{Context, bail};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::Sender;
 
 const DEFAULT_BASE_URL: &str = "https://integrate.api.nvidia.com/v1";
 
@@ -60,7 +60,7 @@ impl NvidiaClient {
         model: &str,
         messages: &[Value],
         tools: &[Value],
-        events: &UnboundedSender<UiEvent>,
+        events: &Sender<UiEvent>,
     ) -> anyhow::Result<Completion> {
         let api_key = self.api_key.as_deref()
             .context("NVIDIA_API_KEY is not set")?;
@@ -107,7 +107,7 @@ impl NvidiaClient {
             while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
                 let line_bytes: Vec<u8> = buffer.drain(..=newline).collect();
                 let line = String::from_utf8(line_bytes).context("NVIDIA SSE event was not valid UTF-8")?;
-                if consume_sse_line(&line, &mut completion, &mut tool_calls, events)? {
+                if consume_sse_line(&line, &mut completion, &mut tool_calls, events).await? {
                     finished = true;
                     break;
                 }
@@ -119,7 +119,7 @@ impl NvidiaClient {
 
         if !finished && !buffer.is_empty() {
             let line = String::from_utf8(buffer).context("final NVIDIA SSE event was not valid UTF-8")?;
-            let _ = consume_sse_line(&line, &mut completion, &mut tool_calls, events)?;
+            let _ = consume_sse_line(&line, &mut completion, &mut tool_calls, events).await?;
         }
 
         completion.tool_calls = tool_calls.into_iter().map(|(_, call)| {
@@ -137,7 +137,7 @@ impl NvidiaClient {
     }
 }
 
-fn consume_sse_line(
+async fn consume_sse_line(
     line: &str,
     completion: &mut Completion,
     calls: &mut BTreeMap<usize, ToolCallAccumulator>,
@@ -164,7 +164,8 @@ fn consume_sse_line(
 
     if let Some(text) = delta.get("content").and_then(Value::as_str) {
         completion.text.push_str(text);
-        let _ = events.send(UiEvent::Token(text.to_owned()));
+        events.send(UiEvent::Token(text.to_owned())).await
+            .context("TUI event receiver closed while streaming model output")?;
     }
 
     if let Some(deltas) = delta.get("tool_calls").and_then(Value::as_array) {
@@ -197,9 +198,9 @@ fn consume_sse_line(
 mod tests {
     use super::*;
 
-    #[test]
-    fn accumulates_streamed_tool_call_fragments() {
-        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    #[tokio::test]
+    async fn accumulates_streamed_tool_call_fragments() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(8);
         let mut completion = Completion::default();
         let mut calls = BTreeMap::new();
 
@@ -208,13 +209,14 @@ mod tests {
             &mut completion,
             &mut calls,
             &tx,
-        ).unwrap();
+        ).await.unwrap();
         consume_sse_line(
             r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"1","function":{"name":"file","arguments":"\"src/main.rs\"}"}}]}}]}"#,
             &mut completion,
             &mut calls,
             &tx,
-        ).unwrap();
+        ).await.unwrap();
+        assert!(matches!(rx.try_recv(), Err(tokio::sync::mpsc::error::TryRecvError::Empty)));
 
         let values: Vec<Value> = calls.into_values().map(|call| json!({
             "id": call.id,
