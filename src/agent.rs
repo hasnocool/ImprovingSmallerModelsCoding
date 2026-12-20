@@ -30,13 +30,15 @@ pub async fn run_turn(
             return Ok(messages);
         }
 
+        let assistant_text = completion.text;
+        let tool_calls = completion.tool_calls;
         messages.push(json!({
             "role": "assistant",
-            "content": if completion.text.is_empty() { Value::Null } else { Value::String(completion.text) },
-            "tool_calls": completion.tool_calls
+            "content": if assistant_text.is_empty() { Value::Null } else { Value::String(assistant_text) },
+            "tool_calls": tool_calls
         }));
 
-        for call in completion.tool_calls {
+        for call in tool_calls {
             let call_id = call.get("id").and_then(Value::as_str).unwrap_or("missing-call-id");
             let function = call.get("function").context("tool call is missing function")?;
             let name = function.get("name").and_then(Value::as_str).unwrap_or_default();
