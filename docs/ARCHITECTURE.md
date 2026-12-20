@@ -7,7 +7,7 @@ ImprovingSmallerModelsCoding (ISMC) is a Rust terminal coding harness. The first
 1. A responsive native TUI.
 2. NVIDIA hosted inference using the OpenAI-compatible Chat Completions API.
 3. Repository listing, bounded file reads, literal search and a compact initial repository snapshot.
-4. Model-proposed whole-file changes staged for human review.
+4. Model-proposed exact-anchor patches and whole-file fallbacks staged for human review.
 5. Fixed Rust formatting/check/test gates with a bounded, reviewable repair cycle.
 
 The model is not the authority for filesystem writes or completion. It proposes actions; deterministic application code enforces them.
@@ -68,7 +68,7 @@ Each process has a 180-second timeout and is killed on future drop. Non-Rust wor
 - One active model turn per TUI session.
 - NVIDIA hosted API is the first provider.
 - Model IDs are configurable; the curated free-endpoint list is informational and can become stale.
-- Whole-file replacement proposals only; hashline and AST edits are future work.
+- Exact-text anchor patches and whole-file fallbacks are supported. Hashline/content-hash anchors and AST-aware edits remain future work.
 - Validation is Rust-specific.
 - No arbitrary command execution, remote shell, MCP, LSP, subagents or unattended multi-file writes.
 - Transcript persistence and resumable sessions are future work.
