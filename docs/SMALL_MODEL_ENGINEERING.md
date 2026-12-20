@@ -11,6 +11,7 @@ The harness improves task success by reducing unnecessary reasoning work and inc
 - Exact-anchor patch proposals for small, precise edits; whole-file staging remains available for new files and larger replacements.
 - Compiler, formatter and test diagnostics returned as concrete evidence.
 - A maximum six tool rounds per turn.
+- A 64 KiB history budget that preserves system instructions and trims older complete exchanges instead of splitting tool-call/result sequences.
 - At most two repair turns after approved edits fail validation.
 
 ## Planned mechanisms
