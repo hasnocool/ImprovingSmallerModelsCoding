@@ -32,7 +32,7 @@ The base URL may be overridden with NVIDIA_BASE_URL for a compatible endpoint. A
 
 ### Agent (agent.rs)
 
-Owns a concise engineering system prompt, typed tool definitions and a maximum of six tool rounds per turn. The model can inspect files, search text, stage proposed edits and invoke the fixed validation suite. There is no arbitrary shell tool.
+Owns a concise engineering system prompt, typed tool definitions and a maximum of six tool rounds per turn. The model can inspect files, search text and stage proposed edits. Validation is supervisor-owned and runs only after explicit user action. No arbitrary shell or validation tool is exposed to the model.
 
 ### Workspace (workspace.rs)
 
