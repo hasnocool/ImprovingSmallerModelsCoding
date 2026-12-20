@@ -75,7 +75,7 @@ async fn execute_tool(
     name: &str,
     args: &Value,
     root: &Path,
-    events: &UnboundedSender<UiEvent>,
+    events: &Sender<UiEvent>,
 ) -> anyhow::Result<String> {
     match name {
         "list_files" => {
@@ -117,7 +117,7 @@ async fn execute_tool(
                 change.path,
                 change.content.len()
             );
-            let _ = events.send(UiEvent::ProposedEdit(change));
+            events.send(UiEvent::ProposedEdit(change)).await?;
             Ok(summary)
         }
         other => bail!("unknown tool: {other}"),
