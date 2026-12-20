@@ -73,7 +73,7 @@ Provider details: [docs/NVIDIA_PROVIDER.md](docs/NVIDIA_PROVIDER.md).
 | `/clear` | Clear visible conversation |
 | `/quit` | Exit |
 
-Press Enter to send, Esc to clear the composer, arrow keys to scroll, and Ctrl+C to quit.
+Press Enter to send, Esc to clear the composer, Left/Right or Home/End to move the input cursor, Backspace/Delete to edit, Ctrl+A/Ctrl+E to jump, Ctrl+U to clear the prompt, Up/Down to scroll the chat, and Ctrl+C to quit.
 
 ## Safety boundaries
 
