@@ -38,7 +38,8 @@ impl NvidiaClient {
     pub fn from_env() -> anyhow::Result<Self> {
         let api_key = std::env::var("NVIDIA_API_KEY")
             .ok()
-            .filter(|value| !value.trim().is_empty());
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
         let base_url = std::env::var("NVIDIA_BASE_URL")
             .unwrap_or_else(|_| DEFAULT_BASE_URL.to_owned());
         let client = reqwest::Client::builder()
@@ -64,19 +65,22 @@ impl NvidiaClient {
         let api_key = self.api_key.as_deref()
             .context("NVIDIA_API_KEY is not set")?;
         let endpoint = format!("{}/chat/completions", self.base_url.trim_end_matches('/'));
-        let body = json!({
+        let mut body = json!({
             "model": model,
             "messages": messages,
-            "tools": tools,
-            "tool_choice": "auto",
             "stream": true,
             "max_tokens": 4096,
             "temperature": 0.2
         });
+        if !tools.is_empty() {
+            body["tools"] = json!(tools);
+            body["tool_choice"] = json!("auto");
+        }
 
         let response = self.client
             .post(endpoint)
             .bearer_auth(api_key)
+            .header(reqwest::header::ACCEPT, "text/event-stream")
             .json(&body)
             .send()
             .await
@@ -85,22 +89,24 @@ impl NvidiaClient {
         let status = response.status();
         if !status.is_success() {
             let body = response.text().await.unwrap_or_else(|_| "<response body unavailable>".to_owned());
-            let excerpt: String = body.chars().take(2400).collect();
+            let sanitized_body = body.replace(api_key, "[REDACTED]");
+            let excerpt: String = sanitized_body.chars().take(2400).collect();
             bail!("NVIDIA API returned HTTP {status}: {excerpt}");
         }
 
         let mut stream = response.bytes_stream();
-        let mut buffer = String::new();
+        let mut buffer = Vec::<u8>::new();
         let mut completion = Completion::default();
         let mut tool_calls: BTreeMap<usize, ToolCallAccumulator> = BTreeMap::new();
         let mut finished = false;
 
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.context("reading NVIDIA response stream")?;
-            buffer.push_str(&String::from_utf8_lossy(&chunk));
+            buffer.extend_from_slice(&chunk);
 
-            while let Some(newline) = buffer.find('\n') {
-                let line: String = buffer.drain(..=newline).collect();
+            while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
+                let line_bytes: Vec<u8> = buffer.drain(..=newline).collect();
+                let line = String::from_utf8(line_bytes).context("NVIDIA SSE event was not valid UTF-8")?;
                 if consume_sse_line(&line, &mut completion, &mut tool_calls, events)? {
                     finished = true;
                     break;
@@ -111,8 +117,9 @@ impl NvidiaClient {
             }
         }
 
-        if !finished && !buffer.trim().is_empty() {
-            let _ = consume_sse_line(&buffer, &mut completion, &mut tool_calls, events)?;
+        if !finished && !buffer.is_empty() {
+            let line = String::from_utf8(buffer).context("final NVIDIA SSE event was not valid UTF-8")?;
+            let _ = consume_sse_line(&line, &mut completion, &mut tool_calls, events)?;
         }
 
         completion.tool_calls = tool_calls.into_iter().map(|(_, call)| {
