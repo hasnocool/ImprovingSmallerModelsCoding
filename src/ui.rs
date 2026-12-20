@@ -28,7 +28,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::mpsc::{self, UnboundedSender};
+use tokio::sync::mpsc::{self, Sender};
 
 struct TerminalGuard;
 
@@ -53,7 +53,7 @@ pub async fn run(mut app: App) -> Result<()> {
     execute!(io::stdout(), EnterAlternateScreen)?;
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend)?;
-    let (tx, mut rx) = mpsc::unbounded_channel::<UiEvent>();
+    let (tx, mut rx) = mpsc::channel::<UiEvent>(256);
 
     let stop_input = Arc::new(AtomicBool::new(false));
     let _input_guard = InputPollGuard(stop_input.clone());
@@ -64,18 +64,18 @@ pub async fn run(mut app: App) -> Result<()> {
             match event::poll(Duration::from_millis(80)) {
                 Ok(true) => match event::read() {
                     Ok(event) => {
-                        if input_tx.send(UiEvent::Terminal(event)).is_err() {
+                        if input_tx.blocking_send(UiEvent::Terminal(event)).is_err() {
                             break;
                         }
                     }
                     Err(error) => {
-                        let _ = input_tx.send(UiEvent::Activity(format!("Terminal input error: {error}")));
+                        let _ = input_tx.blocking_send(UiEvent::Activity(format!("Terminal input error: {error}")));
                         break;
                     }
                 },
                 Ok(false) => {}
                 Err(error) => {
-                    let _ = input_tx.send(UiEvent::Activity(format!("Terminal poll error: {error}")));
+                    let _ = input_tx.blocking_send(UiEvent::Activity(format!("Terminal poll error: {error}")));
                     break;
                 }
             }
@@ -133,7 +133,7 @@ pub async fn run(mut app: App) -> Result<()> {
     Ok(())
 }
 
-fn handle_terminal_event(event: TerminalEvent, app: &mut App, tx: &UnboundedSender<UiEvent>) -> Result<()> {
+fn handle_terminal_event(event: TerminalEvent, app: &mut App, tx: &Sender<UiEvent>) -> Result<()> {
     if let TerminalEvent::Key(key) = event {
         if key.kind != KeyEventKind::Press {
             return Ok(());
@@ -311,7 +311,7 @@ fn handle_command(command: &str, app: &mut App, tx: &UnboundedSender<UiEvent>) -
                         apply_error,
                         changes_applied: true,
                         auto_repair: true,
-                    });
+                    }).await;
                 });
             }
         }
@@ -330,7 +330,7 @@ fn handle_command(command: &str, app: &mut App, tx: &UnboundedSender<UiEvent>) -
                         apply_error: None,
                         changes_applied: false,
                         auto_repair: false,
-                    });
+                    }).await;
                 });
             }
         }
