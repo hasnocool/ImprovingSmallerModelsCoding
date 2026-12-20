@@ -144,7 +144,7 @@ fn handle_command(command: &str, app: &mut App, tx: &UnboundedSender<UiEvent>) -
     match parts.next().unwrap_or_default() {
         "/quit" | "/exit" => app.should_quit = true,
         "/help" => {
-            app.add_chat("Commands: /help · /model [id] · /status · /diff · /accept · /reject · /check · /clear · /quit".to_owned());
+            app.add_chat("Commands: /help · /models · /model [id] · /status · /diff · /accept · /reject · /check · /clear · /quit".to_owned());
         }
         "/model" => {
             if let Some(model) = parts.next() {
@@ -154,6 +154,13 @@ fn handle_command(command: &str, app: &mut App, tx: &UnboundedSender<UiEvent>) -
                 app.add_chat(format!("Current model: {}", app.model));
                 app.add_chat("Set with /model provider/model-id or NVIDIA_MODEL.".to_owned());
             }
+        }
+        "/models" => {
+            app.add_chat("NVIDIA catalog candidates currently marked Free Endpoint:".to_owned());
+            for (model, description) in crate::nvidia::KNOWN_FREE_ENDPOINT_MODELS {
+                app.add_chat(format!("{model} — {description}"));
+            }
+            app.add_chat("Availability, entitlement and rate limits are account/model dependent; verify the NVIDIA catalog before relying on an endpoint.".to_owned());
         }
         "/status" => {
             app.add_chat(format!(
