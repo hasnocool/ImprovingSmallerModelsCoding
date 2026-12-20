@@ -8,6 +8,12 @@ use tokio::sync::mpsc::UnboundedSender;
 
 const DEFAULT_BASE_URL: &str = "https://integrate.api.nvidia.com/v1";
 
+pub const KNOWN_FREE_ENDPOINT_MODELS: &[(&str, &str)] = &[
+    ("minimaxai/minimax-m3.1-flash", "MiniMax · coding and agentic workflows"),
+    ("nvidia/nemotron-3.5-super-vl-120b-a12b", "NVIDIA · reasoning, coding and tool calling"),
+    ("poolside/laguna-xs-2.1", "Poolside · agentic coding and terminal tasks"),
+];
+
 #[derive(Clone)]
 pub struct NvidiaClient {
     client: reqwest::Client,
@@ -130,7 +136,7 @@ fn consume_sse_line(
     calls: &mut BTreeMap<usize, ToolCallAccumulator>,
     events: &UnboundedSender<UiEvent>,
 ) -> anyhow::Result<bool> {
-    let line = line.trim_end_matches(['\r', '\n']);
+    let line = line.trim_end_matches(|character| character == '\r' || character == '\n');
     let Some(data) = line.strip_prefix("data:") else {
         return Ok(false);
     };
