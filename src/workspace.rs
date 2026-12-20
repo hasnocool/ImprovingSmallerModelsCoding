@@ -7,7 +7,9 @@ use std::{
 };
 use walkdir::WalkDir;
 
-const MAX_READ_BYTES: u64 = 128 * 1024;
+const MAX_READ_BYTES: u64 = 1024 * 1024;
+const MAX_READ_RESPONSE_BYTES: usize = 32 * 1024;
+const MAX_READ_LINES: usize = 160;
 const MAX_EDIT_BYTES: usize = 256 * 1024;
 const MAX_EDIT_ORIGINAL_BYTES: u64 = 1024 * 1024;
 const MAX_SEARCH_FILES: usize = 10_000;
@@ -65,13 +67,77 @@ pub async fn list_files(root: &Path, limit: usize) -> anyhow::Result<Vec<String>
 }
 
 pub async fn read_file(root: &Path, relative: &str) -> anyhow::Result<String> {
+    read_file_range(root, relative, 1, MAX_READ_LINES).await
+}
+
+pub async fn read_file_range(
+    root: &Path,
+    relative: &str,
+    start_line: usize,
+    max_lines: usize,
+) -> anyhow::Result<String> {
     let path = resolve_target(root, relative).await?;
     let metadata = tokio::fs::metadata(&path).await?;
     if metadata.len() > MAX_READ_BYTES {
-        bail!("file is {} bytes; read limit is {} bytes", metadata.len(), MAX_READ_BYTES);
+        bail!("file is {} bytes; inspection limit is {} bytes", metadata.len(), MAX_READ_BYTES);
     }
-    tokio::fs::read_to_string(path).await
-        .with_context(|| format!("reading UTF-8 file {relative}"))
+    let contents = tokio::fs::read_to_string(path).await
+        .with_context(|| format!("reading UTF-8 file {relative}"))?;
+    let total_lines = contents.lines().count();
+    let first_line = start_line.max(1);
+    let line_limit = max_lines.clamp(1, MAX_READ_LINES);
+    let mut output = format!(
+        "File: {relative}\nLines {first_line} onward of {total_lines}; at most {line_limit} lines and {} output bytes.\n",
+        MAX_READ_RESPONSE_BYTES
+    );
+    let mut last_line = first_line.saturating_sub(1);
+    let mut was_truncated = false;
+
+    for (index, line) in contents.lines().enumerate().skip(first_line.saturating_sub(1)).take(line_limit) {
+        let line_number = index + 1;
+        let prefix = format!("{line_number:>6}: ");
+        let available = MAX_READ_RESPONSE_BYTES.saturating_sub(output.len());
+        if available <= prefix.len() + 1 {
+            was_truncated = true;
+            break;
+        }
+
+        let text_budget = available - prefix.len() - 1;
+        let (excerpt, truncated) = truncate_utf8(line, text_budget);
+        output.push_str(&prefix);
+        output.push_str(excerpt);
+        if truncated {
+            output.push_str(" …[line truncated]");
+            was_truncated = true;
+        }
+        output.push('\n');
+        last_line = line_number;
+        if truncated || output.len() >= MAX_READ_RESPONSE_BYTES {
+            was_truncated = true;
+            break;
+        }
+    }
+
+    if was_truncated || last_line < total_lines {
+        output.push_str(&format!(
+            "\nMore content available; request read_file with start_line={} to continue.",
+            last_line.saturating_add(1).max(first_line)
+        ));
+    } else if last_line < first_line {
+        output.push_str("\nNo lines exist at or after the requested start_line.");
+    }
+    Ok(output)
+}
+
+fn truncate_utf8(value: &str, max_bytes: usize) -> (&str, bool) {
+    if value.len() <= max_bytes {
+        return (value, false);
+    }
+    let mut end = max_bytes;
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    (&value[..end], true)
 }
 
 pub async fn search_code(root: &Path, query: &str, limit: usize) -> anyhow::Result<Vec<String>> {
@@ -346,6 +412,35 @@ async fn rollback(
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn reads_large_files_in_numbered_bounded_windows() {
+        let root = tempdir().unwrap();
+        let contents = (1..=220)
+            .map(|line| format!("line-{line}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        tokio::fs::write(root.path().join("large.rs"), contents).await.unwrap();
+
+        let result = read_file_range(root.path(), "large.rs", 40, 3).await.unwrap();
+        assert!(result.contains("    40: line-40"));
+        assert!(result.contains("    42: line-42"));
+        assert!(!result.contains("line-39"));
+        assert!(!result.contains("line-43"));
+        assert!(result.contains("start_line=43"));
+    }
+
+    #[tokio::test]
+    async fn truncates_extremely_long_lines_without_breaking_utf8() {
+        let root = tempdir().unwrap();
+        let contents = format!("{}{}", "🦀".repeat(MAX_READ_RESPONSE_BYTES), "\nend");
+        tokio::fs::write(root.path().join("long.txt"), contents).await.unwrap();
+
+        let result = read_file_range(root.path(), "long.txt", 1, 2).await.unwrap();
+        assert!(result.len() <= MAX_READ_RESPONSE_BYTES + 256);
+        assert!(result.contains("…[line truncated]"));
+        assert!(result.contains("start_line=2"));
+    }
 
     #[tokio::test]
     async fn blocks_common_credential_files() {
