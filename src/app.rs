@@ -53,7 +53,7 @@ impl App {
              and search_code instead of guessing.\n\
              2. Make the smallest change that satisfies the request. Preserve existing behavior \
              and public interfaces unless explicitly asked otherwise.\n\
-             3. Never claim code was compiled or tested unless run_validation reports it.\n\
+             3. Never claim code was compiled or tested unless the supervisor reports passing validation.\n\
              4. Use propose_edit for every source change. It stages a reviewable change; it does \
              not write to disk. Never invent a successful write.\n\
              5. Do not ask the user to paste files that the tools can read.\n\
