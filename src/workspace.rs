@@ -86,7 +86,10 @@ pub async fn search_code(root: &Path, query: &str, limit: usize) -> anyhow::Resu
             })
         {
             let entry = entry?;
-            if !entry.file_type().is_file() || entry.metadata()?.len() > 1024 * 1024 {
+            if !entry.file_type().is_file()
+                || entry.metadata()?.len() > 1024 * 1024
+                || is_sensitive_path(entry.path().strip_prefix(&root).unwrap_or(entry.path()))
+            {
                 continue;
             }
             let Ok(contents) = std::fs::read_to_string(entry.path()) else { continue };
@@ -135,6 +138,9 @@ async fn resolve_target(root: &Path, relative: &str) -> anyhow::Result<PathBuf> 
         || relative_path.components().any(|component| !matches!(component, Component::Normal(_)))
     {
         bail!("path must be a non-empty repository-relative path without '.', '..', or root components");
+    }
+    if is_sensitive_path(relative_path) {
+        bail!("access to likely credential or private-key files is blocked");
     }
 
     let canonical_root = tokio::fs::canonicalize(root).await?;
@@ -187,11 +193,26 @@ pub async fn apply_changes(root: &Path, changes: &[ProposedChange]) -> anyhow::R
             bail!("{} changed after it was staged; refusing to overwrite newer content", change.path);
         }
 
+        let original_permissions = match tokio::fs::metadata(&target).await {
+            Ok(metadata) => Some(metadata.permissions()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                rollback(&applied).await;
+                return Err(error.into());
+            }
+        };
         let file_name = target.file_name().unwrap_or_default().to_string_lossy();
         let temporary = target.with_file_name(format!(".{file_name}.ismc-{nonce}-{index}.tmp"));
         if let Err(error) = tokio::fs::write(&temporary, change.content.as_bytes()).await {
             rollback(&applied).await;
             return Err(error).with_context(|| format!("writing temporary file for {}", change.path));
+        }
+        if let Some(permissions) = original_permissions {
+            if let Err(error) = tokio::fs::set_permissions(&temporary, permissions).await {
+                let _ = tokio::fs::remove_file(&temporary).await;
+                rollback(&applied).await;
+                return Err(error).with_context(|| format!("preserving permissions for {}", change.path));
+            }
         }
         if let Err(error) = tokio::fs::rename(&temporary, &target).await {
             let _ = tokio::fs::remove_file(&temporary).await;
@@ -201,6 +222,35 @@ pub async fn apply_changes(root: &Path, changes: &[ProposedChange]) -> anyhow::R
         applied.push((target, current));
     }
     Ok(())
+}
+
+fn is_sensitive_path(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    let lower = name.to_ascii_lowercase();
+    if lower == ".env.example" {
+        return false;
+    }
+    let sensitive_name = lower == ".env"
+        || lower.starts_with(".env.")
+        || lower == ".npmrc"
+        || lower == ".pypirc"
+        || lower == "authorized_keys"
+        || lower == "known_hosts"
+        || lower.starts_with("id_rsa")
+        || lower.starts_with("id_ed25519")
+        || lower.starts_with("credentials")
+        || lower.starts_with("secrets");
+    let sensitive_extension = Path::new(&lower)
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|extension| matches!(extension, "pem" | "key" | "p12" | "pfx" | "keystore"));
+    let sensitive_directory = path.components().any(|component| {
+        component.as_os_str().to_string_lossy().eq_ignore_ascii_case(".ssh")
+            || component.as_os_str().to_string_lossy().eq_ignore_ascii_case("secrets")
+    });
+    sensitive_name || sensitive_extension || sensitive_directory
 }
 
 async fn rollback(applied: &[(PathBuf, Option<Vec<u8>>)]) {
@@ -223,6 +273,15 @@ async fn rollback(applied: &[(PathBuf, Option<Vec<u8>>)]) {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn blocks_common_credential_files() {
+        let root = tempdir().unwrap();
+        tokio::fs::write(root.path().join(".env"), "NVIDIA_API_KEY=secret").await.unwrap();
+        tokio::fs::write(root.path().join(".env.example"), "NVIDIA_API_KEY=placeholder").await.unwrap();
+        assert!(read_file(root.path(), ".env").await.is_err());
+        assert!(read_file(root.path(), ".env.example").await.is_ok());
+    }
 
     #[tokio::test]
     async fn rejects_parent_traversal() {
