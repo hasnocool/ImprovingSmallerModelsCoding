@@ -29,7 +29,7 @@
 
 ## M3 — Safer editing
 
-- [ ] Add unified-diff patch proposals alongside whole-file replacement.
+- [ ] Upgrade exact-text unique-anchor patches to content-hash/hashline anchors and AST-aware edits.
 - [ ] Add content-hash anchors and stale-anchor rejection.
 - [ ] Add multi-file apply journal and crash recovery.
 - [ ] Add explicit per-path permissions and protected-file policy.
