@@ -27,7 +27,7 @@ The interface is intentionally keyboard-first and does not require a browser or 
 | /clear | Clear visible chat history |
 | /quit | Exit |
 
-Ctrl+C exits the application. Esc clears the composer. Arrow keys scroll the conversation.
+Ctrl+C exits the application. Esc clears the composer. Left/Right and Home/End move the input cursor; Backspace/Delete edit at the cursor; Ctrl+A and Ctrl+E jump to the beginning/end; Ctrl+U clears the prompt. Up/Down scroll the conversation.
 
 ## Interaction principles
 
