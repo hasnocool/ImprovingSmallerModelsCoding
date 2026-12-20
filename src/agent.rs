@@ -6,10 +6,11 @@ use crate::{
 };
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::{collections::VecDeque, path::Path};
 use tokio::sync::mpsc::Sender;
 
 const MAX_TOOL_ROUNDS: usize = 6;
+const MAX_HISTORY_CHARS: usize = 64 * 1024;
 
 pub async fn run_turn(
     mut messages: Vec<Value>,
@@ -20,6 +21,7 @@ pub async fn run_turn(
     events: Sender<UiEvent>,
 ) -> anyhow::Result<Vec<Value>> {
     messages.push(json!({"role": "user", "content": prompt}));
+    compact_history(&mut messages, MAX_HISTORY_CHARS);
     let tools = tool_definitions();
 
     for round in 0..MAX_TOOL_ROUNDS {
@@ -124,6 +126,51 @@ async fn execute_tool(
     }
 }
 
+fn compact_history(messages: &mut Vec<Value>, max_chars: usize) {
+    if messages.len() <= 1 {
+        return;
+    }
+
+    let system_message = if messages.first().and_then(|message| message["role"].as_str()) == Some("system") {
+        Some(messages.remove(0))
+    } else {
+        None
+    };
+
+    let mut groups: Vec<Vec<Value>> = Vec::new();
+    for message in messages.drain(..) {
+        if message["role"].as_str() == Some("user")
+            && groups.last().is_some_and(|group| !group.is_empty())
+        {
+            groups.push(Vec::new());
+        }
+        if groups.is_empty() {
+            groups.push(Vec::new());
+        }
+        groups.last_mut().expect("a group was just created").push(message);
+    }
+
+    let mut retained = VecDeque::new();
+    let mut used_chars = system_message.as_ref().map_or(0, |message| message.to_string().len());
+
+    while let Some(group) = groups.pop() {
+        let group_chars: usize = group.iter().map(|message| message.to_string().len()).sum();
+        if !retained.is_empty() && used_chars.saturating_add(group_chars) > max_chars {
+            break;
+        }
+        used_chars = used_chars.saturating_add(group_chars);
+        retained.push_front(group);
+    }
+
+    messages.clear();
+    if let Some(system_message) = system_message {
+        messages.push(system_message);
+    }
+    for group in retained {
+        messages.extend(group);
+    }
+}
+
 fn required_string<'a>(args: &'a Value, key: &str) -> anyhow::Result<&'a str> {
     args.get(key).and_then(Value::as_str)
         .with_context(|| format!("tool argument '{key}' must be a string"))
@@ -225,6 +272,40 @@ mod tests {
             .filter_map(|tool| tool["function"]["name"].as_str())
             .collect();
         assert!(!names.contains(&"run_validation"));
+    }
+
+    #[test]
+    fn compacts_history_without_orphaning_tool_calls() {
+        let mut messages = vec![
+            json!({"role": "system", "content": "system instructions"}),
+            json!({"role": "user", "content": "old task"}),
+            json!({"role": "assistant", "content": null, "tool_calls": [{"id": "call-1"}]}),
+            json!({"role": "tool", "tool_call_id": "call-1", "content": "old result"}),
+            json!({"role": "assistant", "content": "old answer"}),
+            json!({"role": "user", "content": "new task"}),
+            json!({"role": "assistant", "content": "new answer"}),
+        ];
+
+        compact_history(&mut messages, 1);
+
+        assert_eq!(messages.first().unwrap()["role"], "system");
+        assert_eq!(messages[1]["content"], "new task");
+        assert_eq!(messages[2]["content"], "new answer");
+        assert!(!messages.iter().any(|message| message["tool_call_id"] == "call-1"));
+    }
+
+    #[test]
+    fn compaction_keeps_latest_exchange_even_when_it_exceeds_budget() {
+        let mut messages = vec![
+            json!({"role": "system", "content": "system"}),
+            json!({"role": "user", "content": "latest"}),
+            json!({"role": "assistant", "content": "x".repeat(128)}),
+        ];
+
+        compact_history(&mut messages, 8);
+
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[1]["content"], "latest");
     }
 
     #[test]
