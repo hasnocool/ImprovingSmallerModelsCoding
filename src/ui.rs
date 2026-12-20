@@ -323,7 +323,7 @@ fn draw(frame: &mut ratatui::Frame<'_>, app: &App) {
         Line::from(Span::styled("WORKSPACE", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))),
         Line::from(""),
         Line::from("Repository"),
-        Line::from(app.root.file_name().unwrap_or_default().to_string_lossy().to_string()),
+        Line::from(app.root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "/".to_owned())),
         Line::from(""),
         Line::from("Staged"),
         Line::from(format!("{} file(s)", app.staged_changes.len())),
