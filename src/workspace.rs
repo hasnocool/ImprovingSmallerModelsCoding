@@ -189,7 +189,7 @@ pub async fn propose_patch(
     }
 
     Ok(ProposedChange {
-        path: relative.replace('\\', "/"),
+        path: relative.to_owned(),
         original: Some(original),
         content,
         reason: reason.to_owned(),
