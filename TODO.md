@@ -10,12 +10,12 @@
 ## First-version quality
 
 - [ ] Add mock-server integration tests for split SSE events and HTTP error responses.
-- [ ] Verify cancellation of in-flight provider streams when the app exits.
+- [x] Add supervisor deadline/abort for an in-flight agent turn; provider stream future is cancelled when its worker is aborted.
 - [ ] Add API-key redaction tests.
-- [ ] Add a test proving no file is written before /accept for both patch and full-file proposals.
-- [ ] Add an apply-failure rollback test for a multi-file proposal.
-- [ ] Clarify status output when Rust validation is skipped for a non-Rust workspace.
-- [ ] Ensure repair context includes exact changed files and validation logs.
+- [x] Add tests proving patch and full-file proposals do not write before /accept.
+- [x] Add a multi-file stale-proposal rollback test.
+- [x] Report skipped Rust validation distinctly; do not label non-Rust workspaces verified.
+- [ ] Include a structured changed-file summary and bounded validation diagnostics in repair context.
 
 ## Later milestones
 
