@@ -97,8 +97,8 @@ pub async fn run(mut app: App) -> Result<()> {
                     }
                 }
             }
-            UiEvent::ValidationFinished { report, apply_error, auto_repair } => {
-                handle_validation(report, apply_error, auto_repair, &mut app, &tx);
+            UiEvent::ValidationFinished { report, apply_error, changes_applied, auto_repair } => {
+                handle_validation(report, apply_error, changes_applied, auto_repair, &mut app, &tx);
             }
         }
     }
@@ -125,6 +125,7 @@ fn handle_terminal_event(event: TerminalEvent, app: &mut App, tx: &UnboundedSend
                 if input.starts_with('/') {
                     handle_command(&input, app, tx)?;
                 } else {
+                    app.repair_rounds = 0;
                     app.start_agent(input, tx.clone());
                 }
             }
@@ -191,7 +192,7 @@ fn handle_command(command: &str, app: &mut App, tx: &UnboundedSender<UiEvent>) -
             } else if app.staged_changes.is_empty() {
                 app.add_chat("There are no staged changes to accept.".to_owned());
             } else {
-                let changes = std::mem::take(&mut app.staged_changes);
+                let changes = app.staged_changes.clone();
                 let root = app.root.clone();
                 let sender = tx.clone();
                 app.busy = true;
@@ -211,6 +212,7 @@ fn handle_command(command: &str, app: &mut App, tx: &UnboundedSender<UiEvent>) -
                     let _ = sender.send(UiEvent::ValidationFinished {
                         report,
                         apply_error,
+                        changes_applied: true,
                         auto_repair: true,
                     });
                 });
@@ -229,6 +231,7 @@ fn handle_command(command: &str, app: &mut App, tx: &UnboundedSender<UiEvent>) -
                     let _ = sender.send(UiEvent::ValidationFinished {
                         report,
                         apply_error: None,
+                        changes_applied: false,
                         auto_repair: false,
                     });
                 });
@@ -243,6 +246,7 @@ fn handle_command(command: &str, app: &mut App, tx: &UnboundedSender<UiEvent>) -
 fn handle_validation(
     report: ValidationReport,
     apply_error: Option<String>,
+    changes_applied: bool,
     auto_repair: bool,
     app: &mut App,
     tx: &UnboundedSender<UiEvent>,
@@ -253,6 +257,11 @@ fn handle_validation(
         app.add_activity(format!("Apply error: {error}"));
         app.add_chat(format!("System: edit application failed: {error}"));
         return;
+    }
+
+    if changes_applied {
+        app.staged_changes.clear();
+        app.add_activity("Approved changes were applied to the workspace.");
     }
 
     app.add_activity(report.summary.clone());
