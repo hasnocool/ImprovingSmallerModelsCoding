@@ -2,7 +2,6 @@
 use crate::{
     app::UiEvent,
     nvidia::NvidiaClient,
-    validation,
     workspace,
 };
 use anyhow::{Context, bail};
@@ -107,10 +106,6 @@ async fn execute_tool(
             let _ = events.send(UiEvent::ProposedEdit(change));
             Ok(summary)
         }
-        "run_validation" => {
-            let report = validation::run_validation(root).await;
-            Ok(format!("{}\n{}", report.summary, report.output))
-        }
         other => bail!("unknown tool: {other}"),
     }
 }
@@ -195,8 +190,17 @@ mod tests {
     #[test]
     fn tool_contracts_are_named_and_have_parameters() {
         let tools = tool_definitions();
-        assert_eq!(tools.len(), 5);
+        assert_eq!(tools.len(), 4);
         assert!(tools.iter().all(|tool| tool["function"]["parameters"].is_object()));
+    }
+
+    #[test]
+    fn model_tools_cannot_execute_validation_commands() {
+        let names: Vec<&str> = tool_definitions()
+            .iter()
+            .filter_map(|tool| tool["function"]["name"].as_str())
+            .collect();
+        assert!(!names.contains(&"run_validation"));
     }
 
     #[test]
