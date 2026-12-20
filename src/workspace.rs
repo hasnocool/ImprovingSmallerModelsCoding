@@ -91,7 +91,7 @@ pub async fn search_code(root: &Path, query: &str, limit: usize) -> anyhow::Resu
             }
             let Ok(contents) = std::fs::read_to_string(entry.path()) else { continue };
             for (line_number, line) in contents.lines().enumerate() {
-                if line.contains(&query) {
+                if line.contains(query.as_str()) {
                     let relative = entry.path().strip_prefix(&root)
                         .unwrap_or(entry.path()).to_string_lossy();
                     matches.push(format!("{relative}:{}: {}", line_number + 1, line.trim()));
