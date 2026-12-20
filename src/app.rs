@@ -3,7 +3,7 @@ use crate::{nvidia::NvidiaClient, workspace::ProposedChange};
 use crossterm::event::Event as TerminalEvent;
 use serde_json::{json, Value};
 use std::{collections::VecDeque, path::PathBuf};
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::Sender;
 
 #[derive(Debug)]
 pub enum UiEvent {
@@ -110,7 +110,7 @@ impl App {
         self.scroll = 0;
     }
 
-    pub fn start_agent(&mut self, prompt: String, tx: UnboundedSender<UiEvent>) {
+    pub fn start_agent(&mut self, prompt: String, tx: Sender<UiEvent>) {
         if self.busy {
             self.add_activity("A model turn is already running.");
             return;
@@ -166,7 +166,7 @@ impl App {
                     error: Some(format!("{error:#}")),
                 },
             };
-            let _ = tx.send(event);
+            let _ = tx.send(event).await;
         });
     }
 }
