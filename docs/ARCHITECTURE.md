@@ -36,7 +36,7 @@ Owns a concise engineering system prompt, typed tool definitions and a maximum o
 
 ### Workspace (workspace.rs)
 
-Owns bounded file enumeration, UTF-8 reads, literal search, path containment, symlink rejection, proposal staging, stale-content detection and application rollback.
+Owns bounded file enumeration, UTF-8 reads, literal search, path containment, sensitive-file exclusions, exact-text unique-anchor patch staging, whole-file fallback, stale-content detection and application rollback.
 
 A proposal captures the original file contents. Before application the supervisor compares the current file to the captured original; if it changed, application is refused rather than overwriting newer work.
 
@@ -56,7 +56,7 @@ Each process has a 180-second timeout and is killed on future drop. Non-Rust wor
 
 1. User enters a task.
 2. Agent reads repository context and calls bounded tools.
-3. Proposed file contents are emitted to application state but not written.
+3. A unique exact-text anchor patch or full-file fallback is emitted to application state but not written.
 4. User inspects the proposed unified diff.
 5. /accept triggers guarded application.
 6. The fixed validation suite runs.
