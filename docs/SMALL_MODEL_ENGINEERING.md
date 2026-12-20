@@ -8,7 +8,7 @@ The harness improves task success by reducing unnecessary reasoning work and inc
 - Initial repository snapshot containing a bounded file list and key project docs.
 - Exact file reads and literal search to ground implementation decisions.
 - Small, structured tool surface with strict argument schemas.
-- Whole-file staged proposals that prevent unreviewed model writes.
+- Exact-anchor patch proposals for small, precise edits; whole-file staging remains available for new files and larger replacements.
 - Compiler, formatter and test diagnostics returned as concrete evidence.
 - A maximum six tool rounds per turn.
 - At most two repair turns after approved edits fail validation.
@@ -20,7 +20,7 @@ The harness improves task success by reducing unnecessary reasoning work and inc
 3. Task-specific context compilation and token budgeting.
 4. Model capability profiles for tool calling, code editing and reasoning.
 5. Tool-call compatibility probes and model-specific prompting.
-6. Hashline/anchor-based edits with stale-anchor rejection.
+6. Hashline/content-hash anchors and AST-aware edits beyond the current exact-text unique-anchor patch.
 7. Test selection based on changed symbols and dependency impact.
 8. Independent reviewer pass and structured findings.
 9. Session memory that stores accepted facts, not unverified model claims.
