@@ -18,6 +18,7 @@ pub enum UiEvent {
     ValidationFinished {
         report: crate::validation::ValidationReport,
         apply_error: Option<String>,
+        changes_applied: bool,
         auto_repair: bool,
     },
 }
@@ -56,8 +57,8 @@ impl App {
              4. Use propose_edit for every source change. It stages a reviewable change; it does \
              not write to disk. Never invent a successful write.\n\
              5. Do not ask the user to paste files that the tools can read.\n\
-             6. The only command execution tool is run_validation, which runs the fixed Rust \
-             formatting, check, and test commands. There is no arbitrary shell tool.\n\
+             6. Validation is supervisor-owned and is run only after the user explicitly invokes \
+             /check or approves edits. No shell or validation tool is available to you.\n\
              7. For failures, explain the observed diagnostic, not a guessed cause.\n\
              Keep plans concise. Prefer concrete findings and bounded tool use.\n\n\
              REPOSITORY SNAPSHOT:\n{}",
