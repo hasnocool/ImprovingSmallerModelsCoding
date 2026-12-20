@@ -7,7 +7,7 @@ use crate::{
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
 use std::path::Path;
-use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::mpsc::Sender;
 
 const MAX_TOOL_ROUNDS: usize = 6;
 
@@ -17,7 +17,7 @@ pub async fn run_turn(
     root: &Path,
     client: &NvidiaClient,
     model: &str,
-    events: UnboundedSender<UiEvent>,
+    events: Sender<UiEvent>,
 ) -> anyhow::Result<Vec<Value>> {
     messages.push(json!({"role": "user", "content": prompt}));
     let tools = tool_definitions();
@@ -45,7 +45,7 @@ pub async fn run_turn(
             let arguments: Value = serde_json::from_str(raw_arguments)
                 .with_context(|| format!("invalid arguments for tool {name}"))?;
 
-            let _ = events.send(UiEvent::Activity(format!("Tool · {name}")));
+            events.send(UiEvent::Activity(format!("Tool · {name}"))).await?;
             let result = match execute_tool(name, &arguments, root, &events).await {
                 Ok(result) => result,
                 Err(error) => format!("Tool error: {error:#}"),
@@ -57,9 +57,9 @@ pub async fn run_turn(
             }));
         }
 
-        let _ = events.send(UiEvent::Activity(format!(
+        events.send(UiEvent::Activity(format!(
             "Tool round {} of {} complete.", round + 1, MAX_TOOL_ROUNDS
-        )));
+        ))).await?;
     }
 
     messages.push(json!({
@@ -104,7 +104,7 @@ async fn execute_tool(
                 change.path,
                 change.content.len()
             );
-            let _ = events.send(UiEvent::ProposedEdit(change));
+            events.send(UiEvent::ProposedEdit(change)).await?;
             Ok(summary)
         }
         "propose_edit" => {
