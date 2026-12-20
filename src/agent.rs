@@ -172,14 +172,6 @@ fn tool_definitions() -> Vec<Value> {
                 }
             }
         }),
-        json!({
-            "type": "function",
-            "function": {
-                "name": "run_validation",
-                "description": "Run the fixed Rust validation suite: cargo fmt --check, cargo check --all-targets, and cargo test --all-targets. No arbitrary shell commands are accepted.",
-                "parameters": {"type": "object", "properties": {}, "additionalProperties": false}
-            }
-        }),
     ]
 }
 
