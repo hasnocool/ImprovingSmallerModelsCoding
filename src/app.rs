@@ -42,7 +42,7 @@ impl App {
     pub async fn new(root: PathBuf) -> anyhow::Result<Self> {
         let client = NvidiaClient::from_env()?;
         let model = std::env::var("NVIDIA_MODEL")
-            .unwrap_or_else(|_| "nvidia/nemotron-3.5-super-vl-120b-a12b".to_owned());
+            .unwrap_or_else(|_| "minimaxai/minimax-m3.1-flash".to_owned());
         let context = crate::workspace::repository_context(&root, 60).await?;
         let system_prompt = format!(
             "You are ISMC, a careful software-engineering agent designed to work well with \
