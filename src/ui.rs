@@ -19,10 +19,25 @@ use ratatui::{
     Terminal,
 };
 use similar::TextDiff;
-use std::{io, time::Duration};
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 use tokio::sync::mpsc::{self, UnboundedSender};
 
 struct TerminalGuard;
+
+struct InputPollGuard(Arc<AtomicBool>);
+
+impl Drop for InputPollGuard {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
 
 impl Drop for TerminalGuard {
     fn drop(&mut self) {
@@ -33,15 +48,18 @@ impl Drop for TerminalGuard {
 
 pub async fn run(mut app: App) -> Result<()> {
     enable_raw_mode()?;
-    execute!(io::stdout(), EnterAlternateScreen)?;
     let _guard = TerminalGuard;
+    execute!(io::stdout(), EnterAlternateScreen)?;
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend)?;
     let (tx, mut rx) = mpsc::unbounded_channel::<UiEvent>();
 
+    let stop_input = Arc::new(AtomicBool::new(false));
+    let _input_guard = InputPollGuard(stop_input.clone());
+    let input_stop = stop_input.clone();
     let input_tx = tx.clone();
-    tokio::task::spawn_blocking(move || {
-        loop {
+    let input_task = tokio::task::spawn_blocking(move || {
+        while !input_stop.load(Ordering::Acquire) {
             match event::poll(Duration::from_millis(80)) {
                 Ok(true) => match event::read() {
                     Ok(event) => {
@@ -49,10 +67,16 @@ pub async fn run(mut app: App) -> Result<()> {
                             break;
                         }
                     }
-                    Err(_) => break,
+                    Err(error) => {
+                        let _ = input_tx.send(UiEvent::Activity(format!("Terminal input error: {error}")));
+                        break;
+                    }
                 },
                 Ok(false) => {}
-                Err(_) => break,
+                Err(error) => {
+                    let _ = input_tx.send(UiEvent::Activity(format!("Terminal poll error: {error}")));
+                    break;
+                }
             }
         }
     });
@@ -103,6 +127,8 @@ pub async fn run(mut app: App) -> Result<()> {
         }
     }
 
+    stop_input.store(true, Ordering::Release);
+    let _ = input_task.await;
     Ok(())
 }
 
