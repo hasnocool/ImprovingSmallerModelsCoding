@@ -143,7 +143,7 @@ fn consume_sse_line(
     calls: &mut BTreeMap<usize, ToolCallAccumulator>,
     events: &UnboundedSender<UiEvent>,
 ) -> anyhow::Result<bool> {
-    let line = line.trim_end_matches(|character| character == '\r' || character == '\n');
+    let line = line.trim_end_matches(['\r', '\n']);
     let Some(data) = line.strip_prefix("data:") else {
         return Ok(false);
     };
