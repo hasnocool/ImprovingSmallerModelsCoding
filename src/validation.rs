@@ -33,7 +33,14 @@ pub async fn run_validation(root: &Path) -> ValidationReport {
         command.args(arguments)
             .current_dir(root)
             .kill_on_drop(true)
-            .env("CARGO_TERM_COLOR", "never");
+            .env("CARGO_TERM_COLOR", "never")
+            // Project build scripts and tests must not inherit the model-provider secret.
+            .env_remove("NVIDIA_API_KEY")
+            .env_remove("OPENAI_API_KEY")
+            .env_remove("ANTHROPIC_API_KEY")
+            .env_remove("GITHUB_TOKEN")
+            .env_remove("GH_TOKEN")
+            .env_remove("GITLAB_TOKEN");
 
         let result = timeout(Duration::from_secs(180), command.output()).await;
         match result {
