@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   quality:
-    name: Format, lint, test and build
+    name: Rust quality gates
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -29,14 +29,5 @@ jobs:
       - name: Cache Rust artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
-      - name: Run Clippy
-        run: cargo clippy --all-targets --all-features -- -D warnings
-
-      - name: Run tests
-        run: cargo test --all-targets
-
-      - name: Build release binary
-        run: cargo build --release
+      - name: Run shared quality script
+        run: bash scripts/check.sh
