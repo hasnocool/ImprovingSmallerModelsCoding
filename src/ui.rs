@@ -19,6 +19,7 @@ use ratatui::{
     Terminal,
 };
 use similar::TextDiff;
+use unicode_width::UnicodeWidthStr;
 use std::{
     io,
     sync::{
@@ -145,6 +146,7 @@ fn handle_terminal_event(event: TerminalEvent, app: &mut App, tx: &UnboundedSend
             KeyCode::Enter => {
                 let input = app.input.trim().to_owned();
                 app.input.clear();
+                app.input_cursor = 0;
                 if input.is_empty() {
                     return Ok(());
                 }
@@ -155,9 +157,61 @@ fn handle_terminal_event(event: TerminalEvent, app: &mut App, tx: &UnboundedSend
                     app.start_agent(input, tx.clone());
                 }
             }
-            KeyCode::Char(character) => app.input.push(character),
-            KeyCode::Backspace => { app.input.pop(); }
-            KeyCode::Esc => app.input.clear(),
+            KeyCode::Char('a') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                app.input_cursor = 0;
+            }
+            KeyCode::Char('e') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                app.input_cursor = app.input.len();
+            }
+            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                app.input.clear();
+                app.input_cursor = 0;
+            }
+            KeyCode::Char(character) => {
+                let cursor = app.input_cursor.min(app.input.len());
+                app.input.insert(cursor, character);
+                app.input_cursor = cursor + character.len_utf8();
+            }
+            KeyCode::Backspace => {
+                let cursor = app.input_cursor.min(app.input.len());
+                if cursor > 0 {
+                    let previous = app.input[..cursor]
+                        .char_indices()
+                        .next_back()
+                        .map(|(index, _)| index)
+                        .unwrap_or(0);
+                    app.input.replace_range(previous..cursor, "");
+                    app.input_cursor = previous;
+                }
+            }
+            KeyCode::Delete => {
+                let cursor = app.input_cursor.min(app.input.len());
+                if let Some((_, character)) = app.input[cursor..].char_indices().next() {
+                    app.input.replace_range(cursor..cursor + character.len_utf8(), "");
+                }
+            }
+            KeyCode::Left => {
+                let cursor = app.input_cursor.min(app.input.len());
+                if cursor > 0 {
+                    app.input_cursor = app.input[..cursor]
+                        .char_indices()
+                        .next_back()
+                        .map(|(index, _)| index)
+                        .unwrap_or(0);
+                }
+            }
+            KeyCode::Right => {
+                let cursor = app.input_cursor.min(app.input.len());
+                if let Some((offset, character)) = app.input[cursor..].char_indices().next() {
+                    app.input_cursor = cursor + offset + character.len_utf8();
+                }
+            }
+            KeyCode::Home => app.input_cursor = 0,
+            KeyCode::End => app.input_cursor = app.input.len(),
+            KeyCode::Esc => {
+                app.input.clear();
+                app.input_cursor = 0;
+            }
             KeyCode::Up => app.scroll = app.scroll.saturating_add(2),
             KeyCode::Down => app.scroll = app.scroll.saturating_sub(2),
             _ => {}
@@ -466,10 +520,21 @@ fn draw(frame: &mut ratatui::Frame<'_>, app: &App) {
     } else {
         " Prompt "
     };
+    let available_width = outer[3].width.saturating_sub(2).max(1) as usize;
+    let cursor_column = UnicodeWidthStr::width(&app.input[..app.input_cursor.min(app.input.len())]);
+    let horizontal_offset = cursor_column.saturating_sub(available_width.saturating_sub(1));
     let composer = Paragraph::new(app.input.as_str())
         .style(Style::default().fg(Color::White))
+        .scroll((0, horizontal_offset.min(u16::MAX as usize) as u16))
         .block(Block::default().borders(Borders::ALL).title(composer_title));
     frame.render_widget(composer, outer[3]);
+    if outer[3].height >= 3 {
+        let cursor_x = outer[3].x
+            .saturating_add(1)
+            .saturating_add(cursor_column.saturating_sub(horizontal_offset).min(available_width - 1) as u16);
+        let cursor_y = outer[3].y.saturating_add(1);
+        frame.set_cursor_position((cursor_x, cursor_y));
+    }
 
     let footer = Paragraph::new(Line::from(vec![
         Span::styled(
