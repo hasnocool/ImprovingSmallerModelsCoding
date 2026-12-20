@@ -94,10 +94,18 @@ pub async fn search_code(root: &Path, query: &str, limit: usize) -> anyhow::Resu
         {
             let entry = entry?;
             if !entry.file_type().is_file()
-                || entry.metadata()?.len() > 1024 * 1024
                 || is_sensitive_path(entry.path().strip_prefix(&root).unwrap_or(entry.path()))
             {
                 continue;
+            }
+            let file_size = entry.metadata()?.len();
+            if file_size > 1024 * 1024 {
+                continue;
+            }
+            scanned_files += 1;
+            scanned_bytes = scanned_bytes.saturating_add(file_size);
+            if scanned_files > MAX_SEARCH_FILES || scanned_bytes > MAX_SEARCH_BYTES {
+                break;
             }
             let Ok(contents) = std::fs::read_to_string(entry.path()) else { continue };
             for (line_number, line) in contents.lines().enumerate() {
