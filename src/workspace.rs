@@ -1,0 +1,254 @@
+// src/workspace.rs
+use anyhow::{Context, bail};
+use serde::{Deserialize, Serialize};
+use std::{
+    path::{Component, Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use walkdir::WalkDir;
+
+const MAX_READ_BYTES: u64 = 128 * 1024;
+const MAX_EDIT_BYTES: usize = 256 * 1024;
+const IGNORED_DIRS: &[&str] = &[
+    ".git", ".hg", ".svn", "target", "node_modules", ".venv", "venv",
+    "dist", "build", ".next", ".turbo", ".cache", "vendor"
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProposedChange {
+    pub path: String,
+    pub original: Option<String>,
+    pub content: String,
+    pub reason: String,
+}
+
+pub async fn repository_context(root: &Path, limit: usize) -> anyhow::Result<String> {
+    let files = list_files(root, limit).await?;
+    let mut summary = format!("Workspace files (first {}):\n{}", files.len(), files.join("\n"));
+    for important in ["Cargo.toml", "README.md", "AGENTS.md"] {
+        if let Ok(contents) = read_file(root, important).await {
+            let excerpt: String = contents.chars().take(3500).collect();
+            summary.push_str(&format!("\n\n--- {important} ---\n{excerpt}"));
+        }
+    }
+    Ok(summary)
+}
+
+pub async fn list_files(root: &Path, limit: usize) -> anyhow::Result<Vec<String>> {
+    let root = root.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let mut files = Vec::new();
+        for entry in WalkDir::new(&root)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|entry| {
+                !entry.file_type().is_dir()
+                    || !entry.file_name().to_str().is_some_and(|name| IGNORED_DIRS.contains(&name))
+            })
+        {
+            let entry = entry?;
+            if entry.file_type().is_file() {
+                if let Ok(relative) = entry.path().strip_prefix(&root) {
+                    files.push(relative.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        files.sort();
+        files.truncate(limit);
+        Ok::<_, anyhow::Error>(files)
+    }).await?
+}
+
+pub async fn read_file(root: &Path, relative: &str) -> anyhow::Result<String> {
+    let path = resolve_target(root, relative).await?;
+    let metadata = tokio::fs::metadata(&path).await?;
+    if metadata.len() > MAX_READ_BYTES {
+        bail!("file is {} bytes; read limit is {} bytes", metadata.len(), MAX_READ_BYTES);
+    }
+    tokio::fs::read_to_string(path).await
+        .with_context(|| format!("reading UTF-8 file {relative}"))
+}
+
+pub async fn search_code(root: &Path, query: &str, limit: usize) -> anyhow::Result<Vec<String>> {
+    if query.trim().is_empty() {
+        bail!("search query cannot be empty");
+    }
+    let root = root.to_path_buf();
+    let query = query.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let mut matches = Vec::new();
+        for entry in WalkDir::new(&root)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|entry| {
+                !entry.file_type().is_dir()
+                    || !entry.file_name().to_str().is_some_and(|name| IGNORED_DIRS.contains(&name))
+            })
+        {
+            let entry = entry?;
+            if !entry.file_type().is_file() || entry.metadata()?.len() > 1024 * 1024 {
+                continue;
+            }
+            let Ok(contents) = std::fs::read_to_string(entry.path()) else { continue };
+            for (line_number, line) in contents.lines().enumerate() {
+                if line.contains(&query) {
+                    let relative = entry.path().strip_prefix(&root)
+                        .unwrap_or(entry.path()).to_string_lossy();
+                    matches.push(format!("{relative}:{}: {}", line_number + 1, line.trim()));
+                    if matches.len() >= limit {
+                        return Ok::<_, anyhow::Error>(matches);
+                    }
+                }
+            }
+        }
+        Ok(matches)
+    }).await?
+}
+
+pub async fn propose_edit(
+    root: &Path,
+    relative: &str,
+    content: &str,
+    reason: &str,
+) -> anyhow::Result<ProposedChange> {
+    if content.len() > MAX_EDIT_BYTES {
+        bail!("proposed file exceeds the {} byte edit limit", MAX_EDIT_BYTES);
+    }
+    let path = resolve_target(root, relative).await?;
+    let original = match tokio::fs::read_to_string(&path).await {
+        Ok(value) => Some(value),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error).with_context(|| format!("reading original file {relative}")),
+    };
+    Ok(ProposedChange {
+        path: relative.replace('\\', "/"),
+        original,
+        content: content.to_owned(),
+        reason: reason.to_owned(),
+    })
+}
+
+async fn resolve_target(root: &Path, relative: &str) -> anyhow::Result<PathBuf> {
+    let relative_path = Path::new(relative);
+    if relative_path.as_os_str().is_empty()
+        || relative_path.is_absolute()
+        || relative_path.components().any(|component| !matches!(component, Component::Normal(_)))
+    {
+        bail!("path must be a non-empty repository-relative path without '.', '..', or root components");
+    }
+
+    let canonical_root = tokio::fs::canonicalize(root).await?;
+    let parent_relative = relative_path.parent().unwrap_or_else(|| Path::new(""));
+    let parent = tokio::fs::canonicalize(canonical_root.join(parent_relative)).await
+        .with_context(|| format!("resolving parent directory for {relative}"))?;
+    if !parent.starts_with(&canonical_root) {
+        bail!("path escapes the repository root");
+    }
+
+    let file_name = relative_path.file_name().context("path has no file name")?;
+    let target = parent.join(file_name);
+    match tokio::fs::symlink_metadata(&target).await {
+        Ok(metadata) if metadata.file_type().is_symlink() => bail!("symbolic-link edits and reads are disabled"),
+        Ok(_) => {
+            let canonical_target = tokio::fs::canonicalize(&target).await?;
+            if !canonical_target.starts_with(&canonical_root) {
+                bail!("resolved file escapes the repository root");
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok(target)
+}
+
+pub async fn apply_changes(root: &Path, changes: &[ProposedChange]) -> anyhow::Result<()> {
+    let mut applied: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+
+    for (index, change) in changes.iter().enumerate() {
+        let target = match resolve_target(root, &change.path).await {
+            Ok(path) => path,
+            Err(error) => {
+                rollback(&applied).await;
+                return Err(error);
+            }
+        };
+        let current = match tokio::fs::read(&target).await {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                rollback(&applied).await;
+                return Err(error.into());
+            }
+        };
+        let expected = change.original.as_ref().map(|value| value.as_bytes());
+        if current.as_deref() != expected {
+            rollback(&applied).await;
+            bail!("{} changed after it was staged; refusing to overwrite newer content", change.path);
+        }
+
+        let file_name = target.file_name().unwrap_or_default().to_string_lossy();
+        let temporary = target.with_file_name(format!(".{file_name}.ismc-{nonce}-{index}.tmp"));
+        if let Err(error) = tokio::fs::write(&temporary, change.content.as_bytes()).await {
+            rollback(&applied).await;
+            return Err(error).with_context(|| format!("writing temporary file for {}", change.path));
+        }
+        if let Err(error) = tokio::fs::rename(&temporary, &target).await {
+            let _ = tokio::fs::remove_file(&temporary).await;
+            rollback(&applied).await;
+            return Err(error).with_context(|| format!("applying {}", change.path));
+        }
+        applied.push((target, current));
+    }
+    Ok(())
+}
+
+async fn rollback(applied: &[(PathBuf, Option<Vec<u8>>)]) {
+    for (path, original) in applied.iter().rev() {
+        match original {
+            Some(bytes) => {
+                let temporary = path.with_extension("ismc-rollback.tmp");
+                if tokio::fs::write(&temporary, bytes).await.is_ok() {
+                    let _ = tokio::fs::rename(&temporary, path).await;
+                }
+            }
+            None => {
+                let _ = tokio::fs::remove_file(path).await;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn rejects_parent_traversal() {
+        let root = tempdir().unwrap();
+        let result = resolve_target(root.path(), "../outside.txt").await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn stages_without_writing_and_applies_only_after_acceptance() {
+        let root = tempdir().unwrap();
+        tokio::fs::write(root.path().join("hello.rs"), "fn main() {}\n").await.unwrap();
+        let proposal = propose_edit(root.path(), "hello.rs", "fn main() { println!(\"hi\"); }\n", "test").await.unwrap();
+
+        assert_eq!(tokio::fs::read_to_string(root.path().join("hello.rs")).await.unwrap(), "fn main() {}\n");
+        apply_changes(root.path(), &[proposal]).await.unwrap();
+        assert!(tokio::fs::read_to_string(root.path().join("hello.rs")).await.unwrap().contains("println!"));
+    }
+
+    #[tokio::test]
+    async fn refuses_stale_proposals() {
+        let root = tempdir().unwrap();
+        tokio::fs::write(root.path().join("file.txt"), "old").await.unwrap();
+        let proposal = propose_edit(root.path(), "file.txt", "new", "test").await.unwrap();
+        tokio::fs::write(root.path().join("file.txt"), "changed elsewhere").await.unwrap();
+        assert!(apply_changes(root.path(), &[proposal]).await.is_err());
+        assert_eq!(tokio::fs::read_to_string(root.path().join("file.txt")).await.unwrap(), "changed elsewhere");
+    }
+}
