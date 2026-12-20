@@ -14,7 +14,7 @@ Build a native, terminal-first Rust coding harness that makes smaller hosted mod
 6. The model may propose changes; the application supervisor owns permissions, filesystem writes, validation, retries, and task completion.
 7. Source edits must be reviewable before application. Never silently write a model-generated patch.
 8. Do not expose API keys in logs, errors, session history, screenshots, or committed files. Secrets come from environment variables.
-9. Async work must not block the TUI event loop. Use Tokio async I/O/processes; isolate blocking filesystem scans and terminal polling with spawn_blocking.
+9. Async work must not block the TUI event loop. Use Tokio async I/O/processes; isolate blocking filesystem scans and terminal polling with spawn_blocking. Prefer bounded channels and explicit backpressure over unbounded event queues.
 10. Every spawned task must have bounded work, cancellation/recovery behavior, and an observable result. Avoid detached process trees and unbounded retries.
 11. Do not add arbitrary shell access to the model. Add a narrowly-scoped tool with explicit validation and permission rules instead.
 12. Do not rotate accounts or credentials to evade NVIDIA rate limits, quotas, or access controls.
