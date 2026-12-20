@@ -16,7 +16,7 @@ The model is not the authority for filesystem writes or completion. It proposes 
 
 ### TUI (ui.rs)
 
-Owns rendering, keyboard input and user approvals. The terminal event poll runs on a dedicated blocking task; drawing and state updates stay in the async application task. Model tokens, tool activity, staged changes and validation results arrive over a Tokio channel.
+Owns rendering, keyboard input and user approvals. The terminal event poll runs on a dedicated blocking task; drawing and state updates stay in the async application task. Model tokens, tool activity, staged changes and validation results arrive over a bounded 256-event Tokio channel. Streaming token delivery awaits channel capacity, applying backpressure instead of allowing an unbounded UI event backlog.
 
 ### Application state (app.rs)
 
