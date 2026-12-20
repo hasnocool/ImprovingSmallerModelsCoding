@@ -154,6 +154,48 @@ pub async fn propose_edit(
     })
 }
 
+pub async fn propose_patch(
+    root: &Path,
+    relative: &str,
+    old_text: &str,
+    new_text: &str,
+    reason: &str,
+) -> anyhow::Result<ProposedChange> {
+    if old_text.is_empty() {
+        bail!("patch anchor cannot be empty");
+    }
+    let path = resolve_target(root, relative).await?;
+    let metadata = tokio::fs::metadata(&path).await
+        .with_context(|| format!("reading file metadata for {relative}"))?;
+    if metadata.len() > MAX_EDIT_ORIGINAL_BYTES {
+        bail!("original file exceeds the {} byte patch limit", MAX_EDIT_ORIGINAL_BYTES);
+    }
+    let original = tokio::fs::read_to_string(&path).await
+        .with_context(|| format!("reading patch target {relative}"))?;
+    let occurrences = original.match_indices(old_text).count();
+    if occurrences == 0 {
+        bail!("exact patch anchor was not found in {relative}; reread the file and copy a larger exact snippet");
+    }
+    if occurrences > 1 {
+        bail!("patch anchor is ambiguous: found {occurrences} occurrences in {relative}; include more surrounding context");
+    }
+
+    let content = original.replacen(old_text, new_text, 1);
+    if content == original {
+        bail!("patch would not change {relative}");
+    }
+    if content.len() > MAX_EDIT_BYTES {
+        bail!("patched file exceeds the {} byte edit limit", MAX_EDIT_BYTES);
+    }
+
+    Ok(ProposedChange {
+        path: relative.replace('\\', "/"),
+        original: Some(original),
+        content,
+        reason: reason.to_owned(),
+    })
+}
+
 async fn resolve_target(root: &Path, relative: &str) -> anyhow::Result<PathBuf> {
     let relative_path = Path::new(relative);
     if relative_path.as_os_str().is_empty()
@@ -360,6 +402,36 @@ mod tests {
             tokio::fs::read_to_string(root.path().join("second.txt")).await.unwrap(),
             "changed outside ISMC"
         );
+    }
+
+    #[tokio::test]
+    async fn stages_exact_anchor_patch_without_writing() {
+        let root = tempdir().unwrap();
+        let original = "fn greet() {\n    println!(\"hello\");\n}\n";
+        tokio::fs::write(root.path().join("sample.rs"), original).await.unwrap();
+
+        let proposal = propose_patch(
+            root.path(),
+            "sample.rs",
+            "    println!(\"hello\");",
+            "    println!(\"hello, world\");",
+            "expand greeting",
+        ).await.unwrap();
+
+        assert_eq!(tokio::fs::read_to_string(root.path().join("sample.rs")).await.unwrap(), original);
+        assert!(proposal.content.contains("println!(\"hello, world\");"));
+        apply_changes(root.path(), &[proposal]).await.unwrap();
+        assert!(tokio::fs::read_to_string(root.path().join("sample.rs")).await.unwrap().contains("hello, world"));
+    }
+
+    #[tokio::test]
+    async fn rejects_ambiguous_patch_anchors() {
+        let root = tempdir().unwrap();
+        tokio::fs::write(root.path().join("sample.rs"), "same\nsame\n").await.unwrap();
+
+        let result = propose_patch(root.path(), "sample.rs", "same", "different", "test").await;
+        assert!(result.is_err());
+        assert_eq!(tokio::fs::read_to_string(root.path().join("sample.rs")).await.unwrap(), "same\nsame\n");
     }
 
     #[tokio::test]
