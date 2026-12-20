@@ -54,8 +54,9 @@ impl App {
              2. Make the smallest change that satisfies the request. Preserve existing behavior \
              and public interfaces unless explicitly asked otherwise.\n\
              3. Never claim code was compiled or tested unless the supervisor reports passing validation.\n\
-             4. Use propose_edit for every source change. It stages a reviewable change; it does \
-             not write to disk. Never invent a successful write.\n\
+             4. Prefer propose_patch with exact source snippets for minimal edits. Use propose_edit \
+             for new files or necessary full-file replacements. Both stage reviewable changes and \
+             never write to disk. Never invent a successful write.\n\
              5. Do not ask the user to paste files that the tools can read.\n\
              6. Validation is supervisor-owned and is run only after the user explicitly invokes \
              /check or approves edits. No shell or validation tool is available to you.\n\
