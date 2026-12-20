@@ -63,7 +63,11 @@ pub async fn run_validation(root: &Path) -> ValidationReport {
     }
 
     if output.len() > 24_000 {
-        let tail = output.split_off(output.len() - 24_000);
+        let mut start = output.len() - 24_000;
+        while !output.is_char_boundary(start) {
+            start += 1;
+        }
+        let tail = output.split_off(start);
         output = format!("[Earlier validation output truncated]\n{tail}");
     }
 
