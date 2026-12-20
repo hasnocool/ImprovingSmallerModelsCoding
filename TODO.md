@@ -16,7 +16,8 @@
 - [x] Add a multi-file stale-proposal rollback test.
 - [x] Report skipped Rust validation distinctly; do not label non-Rust workspaces verified.
 - [ ] Include a structured changed-file summary and bounded validation diagnostics in repair context.
-- [ ] Add range-aware search excerpts and context ranking from symbol/call-graph results.
+- [ ] Add context ranking from symbol/call-graph results.
+- [ ] Generate and commit Cargo.lock after the first successful local dependency resolution.
 
 ## Later milestones
 
