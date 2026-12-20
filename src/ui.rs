@@ -168,44 +168,16 @@ fn handle_terminal_event(event: TerminalEvent, app: &mut App, tx: &UnboundedSend
                 app.input_cursor = 0;
             }
             KeyCode::Char(character) => {
-                let cursor = app.input_cursor.min(app.input.len());
-                app.input.insert(cursor, character);
-                app.input_cursor = cursor + character.len_utf8();
+                insert_prompt_character(&mut app.input, &mut app.input_cursor, character);
             }
             KeyCode::Backspace => {
-                let cursor = app.input_cursor.min(app.input.len());
-                if cursor > 0 {
-                    let previous = app.input[..cursor]
-                        .char_indices()
-                        .next_back()
-                        .map(|(index, _)| index)
-                        .unwrap_or(0);
-                    app.input.replace_range(previous..cursor, "");
-                    app.input_cursor = previous;
-                }
+                delete_prompt_character_before(&mut app.input, &mut app.input_cursor);
             }
             KeyCode::Delete => {
-                let cursor = app.input_cursor.min(app.input.len());
-                if let Some((_, character)) = app.input[cursor..].char_indices().next() {
-                    app.input.replace_range(cursor..cursor + character.len_utf8(), "");
-                }
+                delete_prompt_character_at(&mut app.input, app.input_cursor);
             }
-            KeyCode::Left => {
-                let cursor = app.input_cursor.min(app.input.len());
-                if cursor > 0 {
-                    app.input_cursor = app.input[..cursor]
-                        .char_indices()
-                        .next_back()
-                        .map(|(index, _)| index)
-                        .unwrap_or(0);
-                }
-            }
-            KeyCode::Right => {
-                let cursor = app.input_cursor.min(app.input.len());
-                if let Some((offset, character)) = app.input[cursor..].char_indices().next() {
-                    app.input_cursor = cursor + offset + character.len_utf8();
-                }
-            }
+            KeyCode::Left => move_prompt_cursor_left(&app.input, &mut app.input_cursor),
+            KeyCode::Right => move_prompt_cursor_right(&app.input, &mut app.input_cursor),
             KeyCode::Home => app.input_cursor = 0,
             KeyCode::End => app.input_cursor = app.input.len(),
             KeyCode::Esc => {
@@ -218,6 +190,51 @@ fn handle_terminal_event(event: TerminalEvent, app: &mut App, tx: &UnboundedSend
         }
     }
     Ok(())
+}
+
+fn insert_prompt_character(input: &mut String, cursor: &mut usize, character: char) {
+    let position = (*cursor).min(input.len());
+    input.insert(position, character);
+    *cursor = position + character.len_utf8();
+}
+
+fn delete_prompt_character_before(input: &mut String, cursor: &mut usize) {
+    let position = (*cursor).min(input.len());
+    if position == 0 {
+        return;
+    }
+    let previous = input[..position]
+        .char_indices()
+        .next_back()
+        .map(|(index, _)| index)
+        .unwrap_or(0);
+    input.replace_range(previous..position, "");
+    *cursor = previous;
+}
+
+fn delete_prompt_character_at(input: &mut String, cursor: usize) {
+    let position = cursor.min(input.len());
+    if let Some((_, character)) = input[position..].char_indices().next() {
+        input.replace_range(position..position + character.len_utf8(), "");
+    }
+}
+
+fn move_prompt_cursor_left(input: &str, cursor: &mut usize) {
+    let position = (*cursor).min(input.len());
+    if position > 0 {
+        *cursor = input[..position]
+            .char_indices()
+            .next_back()
+            .map(|(index, _)| index)
+            .unwrap_or(0);
+    }
+}
+
+fn move_prompt_cursor_right(input: &str, cursor: &mut usize) {
+    let position = (*cursor).min(input.len());
+    if let Some((_, character)) = input[position..].char_indices().next() {
+        *cursor = position + character.len_utf8();
+    }
 }
 
 fn handle_command(command: &str, app: &mut App, tx: &UnboundedSender<UiEvent>) -> Result<()> {
@@ -577,3 +594,46 @@ fn staged_diff(changes: &[ProposedChange]) -> Text<'static> {
     }
     Text::from(lines)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prompt_editing_preserves_utf8_boundaries() {
+        let mut input = "a🦀b".to_owned();
+        let mut cursor = "a🦀".len();
+
+        delete_prompt_character_before(&mut input, &mut cursor);
+        assert_eq!(input, "ab");
+        assert_eq!(cursor, 1);
+
+        insert_prompt_character(&mut input, &mut cursor, 'λ');
+        assert_eq!(input, "aλb");
+        assert_eq!(cursor, 3);
+
+        move_prompt_cursor_left(&input, &mut cursor);
+        assert_eq!(cursor, 1);
+        delete_prompt_character_at(&mut input, cursor);
+        assert_eq!(input, "ab");
+        assert_eq!(cursor, 1);
+    }
+
+    #[test]
+    fn prompt_cursor_handles_empty_and_end_positions() {
+        let mut input = String::new();
+        let mut cursor = 0;
+        move_prompt_cursor_left(&input, &mut cursor);
+        delete_prompt_character_before(&mut input, &mut cursor);
+        delete_prompt_character_at(&mut input, cursor);
+        assert_eq!(input, "");
+
+        input.push_str("abc");
+        cursor = 0;
+        move_prompt_cursor_right(&input, &mut cursor);
+        assert_eq!(cursor, 1);
+        move_prompt_cursor_right(&input, &mut cursor);
+        assert_eq!(cursor, 2);
+    }
+}
+
