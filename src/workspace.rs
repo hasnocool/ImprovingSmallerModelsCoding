@@ -54,7 +54,7 @@ pub async fn list_files(root: &Path, limit: usize) -> anyhow::Result<Vec<String>
             let entry = entry?;
             if entry.file_type().is_file() {
                 if let Ok(relative) = entry.path().strip_prefix(&root) {
-                    files.push(relative.to_string_lossy().replace('\\', "/"));
+                    files.push(relative.to_string_lossy().into_owned());
                 }
             }
         }
@@ -147,7 +147,7 @@ pub async fn propose_edit(
         Err(error) => return Err(error).with_context(|| format!("reading original file {relative}")),
     };
     Ok(ProposedChange {
-        path: relative.replace('\\', "/"),
+        path: relative.to_owned(),
         original,
         content: content.to_owned(),
         reason: reason.to_owned(),
@@ -402,6 +402,19 @@ mod tests {
             tokio::fs::read_to_string(root.path().join("second.txt")).await.unwrap(),
             "changed outside ISMC"
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn preserves_valid_unix_backslash_filenames() {
+        let root = tempdir().unwrap();
+        let relative = "file\\name.txt";
+        tokio::fs::write(root.path().join(relative), "old").await.unwrap();
+
+        let proposal = propose_edit(root.path(), relative, "new", "test").await.unwrap();
+        assert_eq!(proposal.path, relative);
+        apply_changes(root.path(), &[proposal]).await.unwrap();
+        assert_eq!(tokio::fs::read_to_string(root.path().join(relative)).await.unwrap(), "new");
     }
 
     #[tokio::test]
