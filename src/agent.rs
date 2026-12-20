@@ -87,7 +87,9 @@ async fn execute_tool(
         }
         "read_file" => {
             let path = required_string(args, "path")?;
-            let contents = workspace::read_file(root, path).await?;
+            let start_line = args.get("start_line").and_then(Value::as_u64).unwrap_or(1).clamp(1, u64::MAX) as usize;
+            let max_lines = args.get("max_lines").and_then(Value::as_u64).unwrap_or(120).clamp(1, 160) as usize;
+            let contents = workspace::read_file_range(root, path, start_line, max_lines).await?;
             Ok(contents)
         }
         "search_code" => {
@@ -197,7 +199,11 @@ fn tool_definitions() -> Vec<Value> {
                 "description": "Read a UTF-8 file inside the repository. Paths must be relative to the project root.",
                 "parameters": {
                     "type": "object",
-                    "properties": {"path": {"type": "string"}},
+                    "properties": {
+                        "path": {"type": "string"},
+                        "start_line": {"type": "integer", "minimum": 1},
+                        "max_lines": {"type": "integer", "minimum": 1, "maximum": 160}
+                    },
                     "required": ["path"],
                     "additionalProperties": false
                 }
