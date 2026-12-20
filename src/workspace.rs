@@ -274,7 +274,7 @@ pub async fn apply_changes(root: &Path, changes: &[ProposedChange]) -> anyhow::R
             return Err(error).with_context(|| format!("writing temporary file for {}", change.path));
         }
         if let Some(permissions) = original_permissions.as_ref() {
-            if let Err(error) = tokio::fs::set_permissions(&temporary, permissions.clone()).await {
+            if let Err(error) = tokio::fs::set_permissions(&temporary, (*permissions).clone()).await {
                 let _ = tokio::fs::remove_file(&temporary).await;
                 rollback(&applied, nonce).await;
                 return Err(error).with_context(|| format!("preserving permissions for {}", change.path));
@@ -330,7 +330,7 @@ async fn rollback(
                 let temporary = path.with_file_name(format!(".{file_name}.ismc-rollback-{nonce}.tmp"));
                 if tokio::fs::write(&temporary, bytes).await.is_ok() {
                     if let Some(permissions) = permissions {
-                        let _ = tokio::fs::set_permissions(&temporary, permissions.clone()).await;
+                        let _ = tokio::fs::set_permissions(&temporary, (*permissions).clone()).await;
                     }
                     let _ = tokio::fs::rename(&temporary, path).await;
                 }
