@@ -301,90 +301,166 @@ fn add_or_replace_change(changes: &mut Vec<ProposedChange>, change: ProposedChan
 
 fn draw(frame: &mut ratatui::Frame<'_>, app: &App) {
     let area = frame.area();
+    let narrow = area.width < 72;
+    let desktop = area.width >= 112;
+    let diff_height = if area.height >= 23 {
+        7
+    } else if area.height >= 16 {
+        4
+    } else {
+        2
+    };
+    let composer_height = if area.height >= 16 { 3 } else { 1 };
+    let main_min_height = if area.height >= 16 { 5 } else { 2 };
+
     let outer = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
-            Constraint::Min(7),
-            Constraint::Length(7),
-            Constraint::Length(3),
+            Constraint::Min(main_min_height),
+            Constraint::Length(diff_height),
+            Constraint::Length(composer_height),
             Constraint::Length(1),
         ])
         .split(area);
 
-    let key_state = if app.client.is_configured() { "NVIDIA KEY ✓" } else { "NVIDIA KEY MISSING" };
+    let project_name = app.root.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "/".to_owned());
+    let key_state = if app.client.is_configured() {
+        "NVIDIA KEY ✓"
+    } else {
+        "NVIDIA KEY MISSING"
+    };
     let activity_state = if app.busy { "WORKING" } else { "READY" };
     let header = Line::from(vec![
-        Span::styled(" ISMC ", Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)),
-        Span::styled(format!(" {} ", app.root.display()), Style::default().fg(Color::White)),
-        Span::styled(format!(" │ {} ", app.model), Style::default().fg(Color::Yellow)),
-        Span::styled(format!("│ {key_state} "), Style::default().fg(if app.client.is_configured() { Color::Green } else { Color::Red })),
-        Span::styled(format!("│ {activity_state} "), Style::default().fg(if app.busy { Color::Yellow } else { Color::Green })),
+        Span::styled(
+            " ISMC ",
+            Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(format!(" {project_name} "), Style::default().fg(Color::White)),
+        Span::styled(format!("│ {} ", app.model), Style::default().fg(Color::Yellow)),
+        Span::styled(
+            format!("│ {key_state} "),
+            Style::default().fg(if app.client.is_configured() { Color::Green } else { Color::Red }),
+        ),
+        Span::styled(
+            format!("│ {activity_state} "),
+            Style::default().fg(if app.busy { Color::Yellow } else { Color::Green }),
+        ),
     ]);
     frame.render_widget(Paragraph::new(header), outer[0]);
 
+    let column_constraints = if narrow {
+        vec![Constraint::Percentage(100)]
+    } else if desktop {
+        vec![
+            Constraint::Percentage(19),
+            Constraint::Percentage(57),
+            Constraint::Percentage(24),
+        ]
+    } else {
+        vec![Constraint::Percentage(27), Constraint::Percentage(73)]
+    };
     let columns = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(19), Constraint::Percentage(57), Constraint::Percentage(24)])
+        .constraints(column_constraints)
         .split(outer[1]);
 
-    let workspace = Paragraph::new(Text::from(vec![
-        Line::from(Span::styled("WORKSPACE", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD))),
-        Line::from(""),
-        Line::from("Repository"),
-        Line::from(app.root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "/".to_owned())),
-        Line::from(""),
-        Line::from("Staged"),
-        Line::from(format!("{} file(s)", app.staged_changes.len())),
-        Line::from(""),
-        Line::from("Shortcuts"),
-        Line::from("/accept"),
-        Line::from("/reject"),
-        Line::from("/check"),
-    ]))
-    .block(Block::default().borders(Borders::ALL).title(" Project "))
-    .wrap(Wrap { trim: true });
-    frame.render_widget(workspace, columns[0]);
+    let agent_index = if narrow { 0 } else { 1 };
 
-    let chat_lines: Vec<Line<'_>> = app.chat.iter().map(|message| Line::from(message.as_str())).collect();
+    if !narrow {
+        let mut project_lines = vec![
+            Line::from(Span::styled(
+                "WORKSPACE",
+                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            )),
+            Line::from(""),
+            Line::from("Repository"),
+            Line::from(project_name),
+            Line::from(""),
+            Line::from("Staged proposals"),
+            Line::from(format!("{} file(s)", app.staged_changes.len())),
+            Line::from(""),
+            Line::from("Actions"),
+            Line::from("/accept"),
+            Line::from("/reject"),
+            Line::from("/check"),
+        ];
+        if !desktop {
+            project_lines.push(Line::from(""));
+            project_lines.push(Line::from(Span::styled(
+                "RECENT ACTIVITY",
+                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            )));
+            project_lines.extend(
+                app.activity.iter().rev().take(5).rev()
+                    .map(|message| Line::from(message.as_str())),
+            );
+        }
+        let project = Paragraph::new(Text::from(project_lines))
+            .block(Block::default().borders(Borders::ALL).title(" Project "))
+            .wrap(Wrap { trim: true });
+        frame.render_widget(project, columns[0]);
+    }
+
+    let chat_lines: Vec<Line<'_>> = app.chat.iter()
+        .map(|message| Line::from(message.as_str()))
+        .collect();
     let chat = Paragraph::new(Text::from(chat_lines))
         .block(Block::default().borders(Borders::ALL).title(" Agent "))
         .wrap(Wrap { trim: false })
         .scroll((app.scroll, 0));
-    frame.render_widget(chat, columns[1]);
+    frame.render_widget(chat, columns[agent_index]);
 
-    let activity_lines: Vec<Line<'_>> = app.activity.iter().rev().take(30).rev()
-        .map(|message| Line::from(message.as_str())).collect();
-    let activity = Paragraph::new(Text::from(activity_lines))
-        .block(Block::default().borders(Borders::ALL).title(" Activity "))
-        .wrap(Wrap { trim: true });
-    frame.render_widget(activity, columns[2]);
+    if desktop {
+        let activity_lines: Vec<Line<'_>> = app.activity.iter().rev().take(30).rev()
+            .map(|message| Line::from(message.as_str()))
+            .collect();
+        let activity = Paragraph::new(Text::from(activity_lines))
+            .block(Block::default().borders(Borders::ALL).title(" Activity "))
+            .wrap(Wrap { trim: true });
+        frame.render_widget(activity, columns[2]);
+    }
 
     let diff_text = staged_diff(&app.staged_changes);
     let diff = Paragraph::new(diff_text)
         .block(Block::default().borders(Borders::ALL).title(
-            if app.staged_changes.is_empty() { " Proposed diff · none " }
-            else { " Proposed diff · not applied " }
+            if app.staged_changes.is_empty() {
+                " Proposed diff · none "
+            } else {
+                " Proposed diff · not applied "
+            },
         ))
         .wrap(Wrap { trim: false });
     frame.render_widget(diff, outer[2]);
 
+    let composer_title = if area.height >= 16 {
+        " Prompt · Enter to send · Esc to clear · Ctrl+C to quit "
+    } else {
+        " Prompt "
+    };
     let composer = Paragraph::new(app.input.as_str())
         .style(Style::default().fg(Color::White))
-        .block(Block::default().borders(Borders::ALL).title(" Prompt · Enter to send · Ctrl+C to quit "));
+        .block(Block::default().borders(Borders::ALL).title(composer_title));
     frame.render_widget(composer, outer[3]);
 
     let footer = Paragraph::new(Line::from(vec![
-        Span::styled(" /help ", Style::default().fg(Color::Black).bg(Color::Cyan)),
-        Span::raw("  /model  /status  /diff  /accept  /reject  /check  /quit "),
-        Span::styled(format!("  {}", app.status), Style::default().fg(Color::Yellow)),
+        Span::styled(
+            " /help ",
+            Style::default().fg(Color::Black).bg(Color::Cyan),
+        ),
+        Span::raw(" /models /model /status /diff /accept /reject /check /quit "),
+        Span::styled(format!(" {}", app.status), Style::default().fg(Color::Yellow)),
     ]));
     frame.render_widget(footer, outer[4]);
 }
 
 fn staged_diff(changes: &[ProposedChange]) -> Text<'static> {
     if changes.is_empty() {
-        return Text::from("No pending edits. Model proposals are staged for review and do not touch the working tree.");
+        return Text::from(
+            "No pending edits. Model proposals are staged for review and do not touch the working tree.",
+        );
     }
     let mut lines = Vec::new();
     for change in changes {
