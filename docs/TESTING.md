@@ -28,7 +28,7 @@ CI runs formatting, Clippy, tests and a release build.
 | Tool calls | Reassembles split tool-call name, ID and JSON argument fragments; oversized SSE lines are rejected |
 | Context | Trims old complete conversation exchanges while retaining the system message and latest exchange |
 | Event flow | Bounded UI queue applies streaming backpressure without dropping token text |
-| Repository | Lists files, reads UTF-8 files and searches literal text |
+| Repository | Lists files, reads bounded line-numbered UTF-8 windows with continuation offsets, and searches literal text |
 | Path safety | Rejects absolute paths, traversal and symlink targets |
 | Staging | Exact-anchor patches and full-file proposals leave the working tree unchanged until acceptance; ambiguous anchors are rejected |
 | Stale writes | Refuses application when a file changed after staging |
