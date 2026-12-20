@@ -80,6 +80,9 @@ impl App {
             repair_rounds: 0,
             scroll: 0,
         };
+        app.add_chat("ISMC · small-model coding harness".to_owned());
+        app.add_chat(format!("Workspace: {}", app.root.display()));
+        app.add_chat("Describe a coding task to begin. Model changes are staged for review; use /accept to apply them or /reject to discard them.".to_owned());
         app.add_activity(if app.client.is_configured() {
             "NVIDIA_API_KEY detected; provider is ready to try."
         } else {
