@@ -125,7 +125,34 @@ impl App {
         let model = self.model.clone();
         let client = self.client.clone();
         tokio::spawn(async move {
-            let result = crate::agent::run_turn(messages, &prompt, &root, &client, &model, tx.clone()).await;
+            let mut worker = tokio::spawn(crate::agent::run_turn(
+                messages,
+                &prompt,
+                &root,
+                &client,
+                &model,
+                tx.clone(),
+            ));
+
+            let result = match tokio::time::timeout(
+                std::time::Duration::from_secs(600),
+                &mut worker,
+            )
+            .await
+            {
+                Ok(Ok(result)) => result,
+                Ok(Err(join_error)) => Err(anyhow::anyhow!(
+                    "agent worker terminated unexpectedly: {join_error}"
+                )),
+                Err(_) => {
+                    worker.abort();
+                    let _ = worker.await;
+                    Err(anyhow::anyhow!(
+                        "agent turn exceeded the 600-second supervisor deadline; worker aborted"
+                    ))
+                }
+            };
+
             let event = match result {
                 Ok(messages) => UiEvent::TurnFinished { messages, error: None },
                 Err(error) => UiEvent::TurnFinished {
