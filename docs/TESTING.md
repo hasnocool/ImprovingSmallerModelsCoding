@@ -25,7 +25,9 @@ CI runs formatting, Clippy, tests and a release build.
 | TUI launch | Starts in a real terminal; restores terminal mode on exit |
 | Responsiveness | Terminal input and redraw continue while HTTP streaming is active |
 | Provider | Sends a Chat Completions request and displays incremental SSE tokens |
-| Tool calls | Reassembles split tool-call name, ID and JSON argument fragments |
+| Tool calls | Reassembles split tool-call name, ID and JSON argument fragments; oversized SSE lines are rejected |
+| Context | Trims old complete conversation exchanges while retaining the system message and latest exchange |
+| Event flow | Bounded UI queue applies streaming backpressure without dropping token text |
 | Repository | Lists files, reads UTF-8 files and searches literal text |
 | Path safety | Rejects absolute paths, traversal and symlink targets |
 | Staging | Exact-anchor patches and full-file proposals leave the working tree unchanged until acceptance; ambiguous anchors are rejected |
