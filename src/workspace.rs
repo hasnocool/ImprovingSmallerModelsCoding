@@ -475,6 +475,27 @@ mod tests {
         assert!(read_file(root.path(), ".env.example").await.is_ok());
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn rejects_symlink_targets_and_parent_directories() {
+        let root = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        tokio::fs::write(outside.path().join("secret.txt"), "outside").await.unwrap();
+
+        std::os::unix::fs::symlink(
+            outside.path().join("secret.txt"),
+            root.path().join("linked-file.txt"),
+        ).unwrap();
+        std::os::unix::fs::symlink(
+            outside.path(),
+            root.path().join("linked-directory"),
+        ).unwrap();
+
+        assert!(read_file(root.path(), "linked-file.txt").await.is_err());
+        assert!(read_file(root.path(), "linked-directory/secret.txt").await.is_err());
+        assert!(propose_edit(root.path(), "linked-file.txt", "overwrite", "test").await.is_err());
+    }
+
     #[tokio::test]
     async fn rejects_parent_traversal() {
         let root = tempdir().unwrap();
