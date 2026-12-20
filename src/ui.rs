@@ -327,8 +327,8 @@ fn add_or_replace_change(changes: &mut Vec<ProposedChange>, change: ProposedChan
 
 fn draw(frame: &mut ratatui::Frame<'_>, app: &App) {
     let area = frame.area();
-    let narrow = area.width < 72;
-    let desktop = area.width >= 112;
+    let narrow = area.width < 84;
+    let desktop = area.width >= 120;
     let diff_height = if area.height >= 23 {
         7
     } else if area.height >= 16 {
