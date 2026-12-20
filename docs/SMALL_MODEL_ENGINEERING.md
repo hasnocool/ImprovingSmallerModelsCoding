@@ -6,7 +6,7 @@ The harness improves task success by reducing unnecessary reasoning work and inc
 
 - Compact system prompt with explicit tool-use rules.
 - Initial repository snapshot containing a bounded file list and key project docs.
-- Exact file reads and literal search to ground implementation decisions.
+- Bounded, line-numbered file windows and literal search to ground implementation decisions without flooding a small context window.
 - Small, structured tool surface with strict argument schemas.
 - Exact-anchor patch proposals for small, precise edits; whole-file staging remains available for new files and larger replacements.
 - Compiler, formatter and test diagnostics returned as concrete evidence.
