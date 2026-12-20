@@ -10,6 +10,8 @@ use walkdir::WalkDir;
 const MAX_READ_BYTES: u64 = 1024 * 1024;
 const MAX_READ_RESPONSE_BYTES: usize = 32 * 1024;
 const MAX_READ_LINES: usize = 160;
+const MAX_SEARCH_RESPONSE_BYTES: usize = 24 * 1024;
+const MAX_SEARCH_LINE_BYTES: usize = 500;
 const MAX_EDIT_BYTES: usize = 256 * 1024;
 const MAX_EDIT_ORIGINAL_BYTES: u64 = 1024 * 1024;
 const MAX_SEARCH_FILES: usize = 10_000;
@@ -150,6 +152,7 @@ pub async fn search_code(root: &Path, query: &str, limit: usize) -> anyhow::Resu
         let mut matches = Vec::new();
         let mut scanned_files = 0usize;
         let mut scanned_bytes = 0u64;
+        let mut response_bytes = 0usize;
         for entry in WalkDir::new(&root)
             .follow_links(false)
             .into_iter()
@@ -178,7 +181,15 @@ pub async fn search_code(root: &Path, query: &str, limit: usize) -> anyhow::Resu
                 if line.contains(query.as_str()) {
                     let relative = entry.path().strip_prefix(&root)
                         .unwrap_or(entry.path()).to_string_lossy();
-                    matches.push(format!("{relative}:{}: {}", line_number + 1, line.trim()));
+                    let (excerpt, truncated) = truncate_utf8(line.trim(), MAX_SEARCH_LINE_BYTES);
+                    let suffix = if truncated { " …[line truncated]" } else { "" };
+                    let result = format!("{relative}:{}: {excerpt}{suffix}", line_number + 1);
+                    let added_bytes = result.len() + 1;
+                    if response_bytes.saturating_add(added_bytes) > MAX_SEARCH_RESPONSE_BYTES {
+                        return Ok::<_, anyhow::Error>(matches);
+                    }
+                    response_bytes += added_bytes;
+                    matches.push(result);
                     if matches.len() >= limit {
                         return Ok::<_, anyhow::Error>(matches);
                     }
@@ -412,6 +423,19 @@ async fn rollback(
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn search_results_have_a_hard_response_budget() {
+        let root = tempdir().unwrap();
+        let long_line = format!("MATCH {}", "x".repeat(20_000));
+        tokio::fs::write(root.path().join("long.txt"), long_line).await.unwrap();
+
+        let results = search_code(root.path(), "MATCH", 20).await.unwrap();
+        assert_eq!(results.len(), 1);
+        assert!(results[0].len() < MAX_SEARCH_LINE_BYTES + 100);
+        assert!(results[0].contains("[line truncated]"));
+        assert!(results.iter().map(String::len).sum::<usize>() <= MAX_SEARCH_RESPONSE_BYTES);
+    }
 
     #[tokio::test]
     async fn reads_large_files_in_numbered_bounded_windows() {
