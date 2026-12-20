@@ -7,6 +7,7 @@ use std::{collections::BTreeMap, time::Duration};
 use tokio::sync::mpsc::Sender;
 
 const DEFAULT_BASE_URL: &str = "https://integrate.api.nvidia.com/v1";
+const MAX_SSE_LINE_BYTES: usize = 1024 * 1024;
 
 pub const KNOWN_FREE_ENDPOINT_MODELS: &[(&str, &str)] = &[
     ("minimaxai/minimax-m3.1-flash", "MiniMax · coding and agentic workflows"),
@@ -105,12 +106,18 @@ impl NvidiaClient {
             buffer.extend_from_slice(&chunk);
 
             while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
+                if newline + 1 > MAX_SSE_LINE_BYTES {
+                    bail!("NVIDIA SSE event exceeded the {} byte safety limit", MAX_SSE_LINE_BYTES);
+                }
                 let line_bytes: Vec<u8> = buffer.drain(..=newline).collect();
                 let line = String::from_utf8(line_bytes).context("NVIDIA SSE event was not valid UTF-8")?;
                 if consume_sse_line(&line, &mut completion, &mut tool_calls, events).await? {
                     finished = true;
                     break;
                 }
+            }
+            if buffer.len() > MAX_SSE_LINE_BYTES {
+                bail!("NVIDIA SSE event exceeded the {} byte safety limit", MAX_SSE_LINE_BYTES);
             }
             if finished {
                 break;
@@ -197,6 +204,23 @@ async fn consume_sse_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn streams_text_deltas_through_the_bounded_event_channel() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let mut completion = Completion::default();
+        let mut calls = BTreeMap::new();
+
+        consume_sse_line(
+            r#"data: {"choices":[{"delta":{"content":"hello"}}]}"#,
+            &mut completion,
+            &mut calls,
+            &tx,
+        ).await.unwrap();
+
+        assert_eq!(completion.text, "hello");
+        assert!(matches!(rx.recv().await, Some(UiEvent::Token(token)) if token == "hello"));
+    }
 
     #[tokio::test]
     async fn accumulates_streamed_tool_call_fragments() {
