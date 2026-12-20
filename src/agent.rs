@@ -3,7 +3,7 @@ use crate::{
     app::UiEvent,
     nvidia::NvidiaClient,
     validation,
-    workspace::{self},
+    workspace,
 };
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
