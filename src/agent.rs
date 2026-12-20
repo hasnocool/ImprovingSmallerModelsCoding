@@ -196,7 +196,7 @@ fn tool_definitions() -> Vec<Value> {
             "type": "function",
             "function": {
                 "name": "read_file",
-                "description": "Read a UTF-8 file inside the repository. Paths must be relative to the project root.",
+                "description": "Read a bounded, line-numbered UTF-8 file window. Use start_line and max_lines to inspect large files incrementally; paths must be relative to the project root.",
                 "parameters": {
                     "type": "object",
                     "properties": {
