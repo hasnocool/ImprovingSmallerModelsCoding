@@ -168,14 +168,14 @@ async fn resolve_target(root: &Path, relative: &str) -> anyhow::Result<PathBuf> 
 }
 
 pub async fn apply_changes(root: &Path, changes: &[ProposedChange]) -> anyhow::Result<()> {
-    let mut applied: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
+    let mut applied: Vec<(PathBuf, Option<Vec<u8>>, Option<std::fs::Permissions>)> = Vec::new();
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
 
     for (index, change) in changes.iter().enumerate() {
         let target = match resolve_target(root, &change.path).await {
             Ok(path) => path,
             Err(error) => {
-                rollback(&applied).await;
+                rollback(&applied, nonce).await;
                 return Err(error);
             }
         };
@@ -183,13 +183,13 @@ pub async fn apply_changes(root: &Path, changes: &[ProposedChange]) -> anyhow::R
             Ok(bytes) => Some(bytes),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => {
-                rollback(&applied).await;
+                rollback(&applied, nonce).await;
                 return Err(error.into());
             }
         };
         let expected = change.original.as_ref().map(|value| value.as_bytes());
         if current.as_deref() != expected {
-            rollback(&applied).await;
+            rollback(&applied, nonce).await;
             bail!("{} changed after it was staged; refusing to overwrite newer content", change.path);
         }
 
@@ -197,29 +197,30 @@ pub async fn apply_changes(root: &Path, changes: &[ProposedChange]) -> anyhow::R
             Ok(metadata) => Some(metadata.permissions()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => {
-                rollback(&applied).await;
+                rollback(&applied, nonce).await;
                 return Err(error.into());
             }
         };
         let file_name = target.file_name().unwrap_or_default().to_string_lossy();
         let temporary = target.with_file_name(format!(".{file_name}.ismc-{nonce}-{index}.tmp"));
         if let Err(error) = tokio::fs::write(&temporary, change.content.as_bytes()).await {
-            rollback(&applied).await;
+            let _ = tokio::fs::remove_file(&temporary).await;
+            rollback(&applied, nonce).await;
             return Err(error).with_context(|| format!("writing temporary file for {}", change.path));
         }
-        if let Some(permissions) = original_permissions {
-            if let Err(error) = tokio::fs::set_permissions(&temporary, permissions).await {
+        if let Some(permissions) = original_permissions.as_ref() {
+            if let Err(error) = tokio::fs::set_permissions(&temporary, permissions.clone()).await {
                 let _ = tokio::fs::remove_file(&temporary).await;
-                rollback(&applied).await;
+                rollback(&applied, nonce).await;
                 return Err(error).with_context(|| format!("preserving permissions for {}", change.path));
             }
         }
         if let Err(error) = tokio::fs::rename(&temporary, &target).await {
             let _ = tokio::fs::remove_file(&temporary).await;
-            rollback(&applied).await;
+            rollback(&applied, nonce).await;
             return Err(error).with_context(|| format!("applying {}", change.path));
         }
-        applied.push((target, current));
+        applied.push((target, current, original_permissions));
     }
     Ok(())
 }
@@ -253,12 +254,19 @@ fn is_sensitive_path(path: &Path) -> bool {
     sensitive_name || sensitive_extension || sensitive_directory
 }
 
-async fn rollback(applied: &[(PathBuf, Option<Vec<u8>>)]) {
-    for (path, original) in applied.iter().rev() {
+async fn rollback(
+    applied: &[(PathBuf, Option<Vec<u8>>, Option<std::fs::Permissions>)],
+    nonce: u128,
+) {
+    for (path, original, permissions) in applied.iter().rev() {
         match original {
             Some(bytes) => {
-                let temporary = path.with_extension("ismc-rollback.tmp");
+                let file_name = path.file_name().unwrap_or_default().to_string_lossy();
+                let temporary = path.with_file_name(format!(".{file_name}.ismc-rollback-{nonce}.tmp"));
                 if tokio::fs::write(&temporary, bytes).await.is_ok() {
+                    if let Some(permissions) = permissions {
+                        let _ = tokio::fs::set_permissions(&temporary, permissions.clone()).await;
+                    }
                     let _ = tokio::fs::rename(&temporary, path).await;
                 }
             }
@@ -299,6 +307,36 @@ mod tests {
         assert_eq!(tokio::fs::read_to_string(root.path().join("hello.rs")).await.unwrap(), "fn main() {}\n");
         apply_changes(root.path(), &[proposal]).await.unwrap();
         assert!(tokio::fs::read_to_string(root.path().join("hello.rs")).await.unwrap().contains("println!"));
+    }
+
+    #[tokio::test]
+    async fn rolls_back_prior_files_when_a_later_proposal_is_stale() {
+        let root = tempdir().unwrap();
+        tokio::fs::write(root.path().join("first.txt"), "original").await.unwrap();
+        tokio::fs::write(root.path().join("second.txt"), "changed outside ISMC").await.unwrap();
+
+        let first = ProposedChange {
+            path: "first.txt".to_owned(),
+            original: Some("original".to_owned()),
+            content: "new content".to_owned(),
+            reason: "first staged edit".to_owned(),
+        };
+        let second = ProposedChange {
+            path: "second.txt".to_owned(),
+            original: Some("expected old content".to_owned()),
+            content: "replacement".to_owned(),
+            reason: "stale staged edit".to_owned(),
+        };
+
+        assert!(apply_changes(root.path(), &[first, second]).await.is_err());
+        assert_eq!(
+            tokio::fs::read_to_string(root.path().join("first.txt")).await.unwrap(),
+            "original"
+        );
+        assert_eq!(
+            tokio::fs::read_to_string(root.path().join("second.txt")).await.unwrap(),
+            "changed outside ISMC"
+        );
     }
 
     #[tokio::test]
