@@ -237,7 +237,7 @@ fn move_prompt_cursor_right(input: &str, cursor: &mut usize) {
     }
 }
 
-fn handle_command(command: &str, app: &mut App, tx: &UnboundedSender<UiEvent>) -> Result<()> {
+fn handle_command(command: &str, app: &mut App, tx: &Sender<UiEvent>) -> Result<()> {
     let mut parts = command.split_whitespace();
     match parts.next().unwrap_or_default() {
         "/quit" | "/exit" => app.should_quit = true,
@@ -346,7 +346,7 @@ fn handle_validation(
     changes_applied: bool,
     auto_repair: bool,
     app: &mut App,
-    tx: &UnboundedSender<UiEvent>,
+    tx: &Sender<UiEvent>,
 ) {
     app.busy = false;
     if let Some(error) = apply_error {
