@@ -28,7 +28,7 @@ CI runs formatting, Clippy, tests and a release build.
 | Tool calls | Reassembles split tool-call name, ID and JSON argument fragments |
 | Repository | Lists files, reads UTF-8 files and searches literal text |
 | Path safety | Rejects absolute paths, traversal and symlink targets |
-| Staging | Propose-edit leaves the working tree unchanged |
+| Staging | Exact-anchor patches and full-file proposals leave the working tree unchanged until acceptance; ambiguous anchors are rejected |
 | Stale writes | Refuses application when a file changed after staging |
 | Approval | Only /accept applies staged content; /reject leaves files untouched |
 | Validation | Runs fixed formatter/check/test commands with 180-second per-command bounds |
