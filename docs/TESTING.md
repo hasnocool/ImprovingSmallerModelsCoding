@@ -47,6 +47,10 @@ Then enter a small read-only task such as: List the top-level modules and explai
 
 Test /models, /model <id>, /status, /help and /quit.
 
+## Executing validation on a workspace
+
+Cargo validation can compile and execute repository-controlled build scripts, procedural macros and tests. Run it only in workspaces you trust. ISMC removes common API-token environment variables from Cargo child processes, but this is not a sandbox and does not prevent filesystem access or access to credentials stored elsewhere on the machine.
+
 ## Current validation status
 
 Do not treat GitHub source creation as proof that the crate compiles. The implementation must pass the CI workflow. Record the exact workflow URL and result in the completion report after CI has run.
