@@ -9,6 +9,9 @@ use walkdir::WalkDir;
 
 const MAX_READ_BYTES: u64 = 128 * 1024;
 const MAX_EDIT_BYTES: usize = 256 * 1024;
+const MAX_EDIT_ORIGINAL_BYTES: u64 = 1024 * 1024;
+const MAX_SEARCH_FILES: usize = 10_000;
+const MAX_SEARCH_BYTES: u64 = 64 * 1024 * 1024;
 const IGNORED_DIRS: &[&str] = &[
     ".git", ".hg", ".svn", "target", "node_modules", ".venv", "venv",
     "dist", "build", ".next", ".turbo", ".cache", "vendor"
@@ -38,6 +41,7 @@ pub async fn list_files(root: &Path, limit: usize) -> anyhow::Result<Vec<String>
     let root = root.to_path_buf();
     tokio::task::spawn_blocking(move || {
         let mut files = Vec::new();
+        let max_entries = limit.saturating_mul(100).clamp(200, 20_000);
         for entry in WalkDir::new(&root)
             .follow_links(false)
             .into_iter()
@@ -45,6 +49,7 @@ pub async fn list_files(root: &Path, limit: usize) -> anyhow::Result<Vec<String>
                 !entry.file_type().is_dir()
                     || !entry.file_name().to_str().is_some_and(|name| IGNORED_DIRS.contains(&name))
             })
+            .take(max_entries)
         {
             let entry = entry?;
             if entry.file_type().is_file() {
@@ -77,6 +82,8 @@ pub async fn search_code(root: &Path, query: &str, limit: usize) -> anyhow::Resu
     let query = query.to_owned();
     tokio::task::spawn_blocking(move || {
         let mut matches = Vec::new();
+        let mut scanned_files = 0usize;
+        let mut scanned_bytes = 0u64;
         for entry in WalkDir::new(&root)
             .follow_links(false)
             .into_iter()
@@ -118,6 +125,14 @@ pub async fn propose_edit(
         bail!("proposed file exceeds the {} byte edit limit", MAX_EDIT_BYTES);
     }
     let path = resolve_target(root, relative).await?;
+    let metadata = match tokio::fs::metadata(&path).await {
+        Ok(metadata) => Some(metadata),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.into()),
+    };
+    if metadata.as_ref().is_some_and(|value| value.len() > MAX_EDIT_ORIGINAL_BYTES) {
+        bail!("original file exceeds the {} byte staging limit", MAX_EDIT_ORIGINAL_BYTES);
+    }
     let original = match tokio::fs::read_to_string(&path).await {
         Ok(value) => Some(value),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
