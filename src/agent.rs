@@ -3,7 +3,7 @@ use crate::{
     app::UiEvent,
     nvidia::NvidiaClient,
     validation,
-    workspace::{self, ProposedChange},
+    workspace::{self},
 };
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
@@ -208,6 +208,6 @@ mod tests {
     #[test]
     fn proposed_change_type_is_sendable() {
         fn assert_send<T: Send>() {}
-        assert_send::<ProposedChange>();
+        assert_send::<workspace::ProposedChange>();
     }
 }
