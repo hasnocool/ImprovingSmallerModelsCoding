@@ -9,7 +9,7 @@ A native Rust coding harness built to make smaller hosted models more effective 
 1. A responsive native TUI with a live conversation, activity feed, repository panel and proposed-diff panel.
 2. Streaming NVIDIA Chat Completions with OpenAI-style tool-call accumulation.
 3. Repository listing, bounded UTF-8 reads and literal code search.
-4. Model-generated edits are staged, diffed and never written until the user runs `/accept`.
+4. Small, exact-text patch proposals when a source anchor is unique, with whole-file fallback for new files or larger changes. All proposals are staged, diffed and never written until the user runs `/accept`.
 5. After accepted changes, run fixed Rust formatting, compile and test commands. On failure, allow at most two repair turns; every repair patch requires a new user approval.
 
 The model does not own filesystem permissions, validation, retry budgets or completion state.
