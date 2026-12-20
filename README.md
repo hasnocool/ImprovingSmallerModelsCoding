@@ -83,6 +83,7 @@ Press Enter to send, Esc to clear the composer, arrow keys to scroll, and Ctrl+C
 - Proposed edits capture original content; stale changes are refused.
 - Writes are applied through same-directory temporary files and rename; failures trigger best-effort rollback.
 - Every edit requires `/accept`.
+- Cargo validation can execute project build scripts and tests; only validate workspaces you trust. Common provider/source-control token environment variables are removed from Cargo subprocesses, but execution is not sandboxed.
 - Validation is limited to fixed Cargo commands with per-command timeouts.
 - A non-Rust workspace is reported as **validation skipped**, not verified.
 - API keys are not persisted or intentionally logged.
