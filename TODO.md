@@ -12,7 +12,7 @@
 - [ ] Add mock-server integration tests for split SSE events and HTTP error responses.
 - [ ] Verify cancellation of in-flight provider streams when the app exits.
 - [ ] Add API-key redaction tests.
-- [ ] Add a test proving no file is written before /accept.
+- [ ] Add a test proving no file is written before /accept for both patch and full-file proposals.
 - [ ] Add an apply-failure rollback test for a multi-file proposal.
 - [ ] Clarify status output when Rust validation is skipped for a non-Rust workspace.
 - [ ] Ensure repair context includes exact changed files and validation logs.
