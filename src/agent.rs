@@ -93,13 +93,27 @@ async fn execute_tool(
             let matches = workspace::search_code(root, query, 40).await?;
             Ok(if matches.is_empty() { "No matches found.".to_owned() } else { matches.join("\n") })
         }
+        "propose_patch" => {
+            let path = required_string(args, "path")?;
+            let old_text = required_string(args, "old_text")?;
+            let new_text = required_string(args, "new_text")?;
+            let reason = args.get("reason").and_then(Value::as_str).unwrap_or("No reason provided.");
+            let change = workspace::propose_patch(root, path, old_text, new_text, reason).await?;
+            let summary = format!(
+                "Staged exact-anchor patch for {} ({} resulting bytes). It has NOT been written. The user must inspect it and run /accept.",
+                change.path,
+                change.content.len()
+            );
+            let _ = events.send(UiEvent::ProposedEdit(change));
+            Ok(summary)
+        }
         "propose_edit" => {
             let path = required_string(args, "path")?;
             let content = required_string(args, "content")?;
             let reason = args.get("reason").and_then(Value::as_str).unwrap_or("No reason provided.");
             let change = workspace::propose_edit(root, path, content, reason).await?;
             let summary = format!(
-                "Staged proposal for {} ({} bytes). It has NOT been written. The user must inspect it and run /accept.",
+                "Staged full-file proposal for {} ({} resulting bytes). It has NOT been written. The user must inspect it and run /accept.",
                 change.path,
                 change.content.len()
             );
@@ -158,6 +172,24 @@ fn tool_definitions() -> Vec<Value> {
         json!({
             "type": "function",
             "function": {
+                "name": "propose_patch",
+                "description": "Stage a minimal exact-text replacement in one existing file. The old_text anchor must match exactly once; ambiguous or stale anchors are rejected. This never writes to disk.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string"},
+                        "old_text": {"type": "string"},
+                        "new_text": {"type": "string"},
+                        "reason": {"type": "string"}
+                    },
+                    "required": ["path", "old_text", "new_text", "reason"],
+                    "additionalProperties": false
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
                 "name": "propose_edit",
                 "description": "Stage a complete replacement for one UTF-8 file. This never writes to disk; the user reviews and accepts staged edits.",
                 "parameters": {
@@ -182,7 +214,7 @@ mod tests {
     #[test]
     fn tool_contracts_are_named_and_have_parameters() {
         let tools = tool_definitions();
-        assert_eq!(tools.len(), 4);
+        assert_eq!(tools.len(), 5);
         assert!(tools.iter().all(|tool| tool["function"]["parameters"].is_object()));
     }
 
